@@ -1,0 +1,117 @@
+{
+  "id": "cloud_u32_1080p",
+  "label": "云端 1080P 高清基线 (U32 SelfLift + 可选顺手2K)",
+  "backend": "cloud",
+  "mode": "ref2va",
+  "template": "cloud_u32_1080p.api.json",
+  "kind": "video",
+  "steps": 11,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "fps": 24,
+  "default_duration_sec": 8,
+  "uses_speed_slider": false,
+  "max_refs": 4,
+  "default_upscale_2k": true,
+  "presets": {
+    "16:9": [1920, 1088],
+    "9:16": [1088, 1920]
+  },
+  "summary": "Cobijada Hybrid INT8 + U32 Turbo v4 + KiSelfLift(t=6) + Sol-Attn + Motion_Repair_V2(0.25)",
+  "slots": [
+    {
+      "key": "image1",
+      "label": "主参考图/角色图",
+      "mediaType": "image",
+      "required": true,
+      "maxCount": 1,
+      "description": "主参考图/角色图（必填）"
+    },
+    {
+      "key": "image2",
+      "label": "参考图 2",
+      "mediaType": "image",
+      "required": false,
+      "maxCount": 1,
+      "description": "可选辅助参考图"
+    },
+    {
+      "key": "image3",
+      "label": "参考图 3",
+      "mediaType": "image",
+      "required": false,
+      "maxCount": 1,
+      "description": "可选辅助参考图"
+    },
+    {
+      "key": "image4",
+      "label": "参考图 4",
+      "mediaType": "image",
+      "required": false,
+      "maxCount": 1,
+      "description": "可选辅助参考图"
+    }
+  ],
+  "params": [
+    {
+      "key": "aspect",
+      "label": "画幅比例",
+      "type": "select",
+      "options": ["16:9", "9:16"],
+      "default": "16:9"
+    },
+    {
+      "key": "duration_sec",
+      "label": "时长（秒）",
+      "type": "number",
+      "min": 2,
+      "max": 15,
+      "step": 1,
+      "default": 8
+    },
+    {
+      "key": "seed",
+      "label": "随机种子",
+      "type": "number",
+      "min": 0,
+      "max": 2147483647,
+      "step": 1,
+      "default": 2026112201
+    },
+    {
+      "key": "ref_image_size",
+      "label": "参考图尺寸模式",
+      "type": "select",
+      "options": ["match", "original"],
+      "default": "match"
+    },
+    {
+      "key": "upscale_2k",
+      "label": "顺手 2K 超分",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "steps",
+      "label": "采样步数",
+      "type": "number",
+      "default": 11,
+      "locked": true
+    },
+    {
+      "key": "sampler",
+      "label": "采样器",
+      "type": "text",
+      "default": "euler",
+      "locked": true
+    }
+  ],
+  "hints": {
+    "forbiddenPhrases": [],
+    "frameGrid": "17k+5",
+    "fps": 24,
+    "minFrames": 39,
+    "maxFrames": 362,
+    "promptLanguage": "zh"
+  }
+}

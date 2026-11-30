@@ -1,0 +1,110 @@
+{
+  "id": "fl2va_anime2d_768p",
+  "label": "H3 二维动漫首帧生视频 768p",
+  "backend": "local",
+  "mode": "i2va",
+  "template": "fl2va_anime2d_768p.api.json",
+  "kind": "video",
+  "steps": 8,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "fps": 24,
+  "default_duration_sec": 8,
+  "uses_speed_slider": false,
+  "max_refs": 1,
+  "default_upscale_2k": false,
+  "presets": {
+    "16:9": [
+      1344,
+      768
+    ],
+    "9:16": [
+      768,
+      1344
+    ]
+  },
+  "summary": "FL2VA 8 步叠加二维动漫与武术动作 LoRA",
+  "slots": [
+    {
+      "key": "first_frame",
+      "label": "首帧锁定图",
+      "mediaType": "image",
+      "required": true,
+      "maxCount": 1,
+      "description": "锁定视频首帧画面（必填）"
+    }
+  ],
+  "params": [
+    {
+      "key": "aspect",
+      "label": "画幅比例",
+      "type": "select",
+      "options": [
+        "16:9",
+        "9:16"
+      ],
+      "default": "16:9"
+    },
+    {
+      "key": "duration_sec",
+      "label": "时长（秒）",
+      "type": "number",
+      "min": 2,
+      "max": 15,
+      "step": 1,
+      "default": 8
+    },
+    {
+      "key": "seed",
+      "label": "随机种子",
+      "type": "number",
+      "min": 0,
+      "max": 2147483647,
+      "step": 1,
+      "default": 2026112201
+    },
+    {
+      "key": "steps",
+      "label": "采样步数",
+      "type": "number",
+      "default": 8,
+      "locked": true
+    },
+    {
+      "key": "sampler",
+      "label": "采样器",
+      "type": "text",
+      "default": "euler",
+      "locked": true
+    },
+    {
+      "key": "anime_strength",
+      "label": "二维动漫 LoRA 强度",
+      "type": "number",
+      "min": 0,
+      "max": 1.2,
+      "step": 0.05,
+      "default": 0.55
+    },
+    {
+      "key": "wushu_strength",
+      "label": "武术动作 LoRA 强度",
+      "type": "number",
+      "min": 0,
+      "max": 1.2,
+      "step": 0.05,
+      "default": 0.35
+    }
+  ],
+  "hints": {
+    "forbiddenPhrases": [],
+    "frameGrid": "17k+5",
+    "fps": 24,
+    "minFrames": 39,
+    "maxFrames": 362,
+    "promptLanguage": "zh",
+    "promptNotes": [
+      "提示词首行使用 2danime。wushu_strength 设为 0 可跳过武术动作 LoRA。"
+    ]
+  }
+}

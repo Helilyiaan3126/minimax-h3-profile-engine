@@ -1,0 +1,47 @@
+# Runtime data, batches, models, and credentials (NEVER commit)
+data/
+batches/
+jobs/
+outputs/
+assets/
+models/
+input/
+output/
+runtime/
+custom_nodes/
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+logs/
+
+# Media & weights
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.wav
+*.mp3
+*.flac
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+*.bin
+
+# Secrets & keys
+.env
+.env.*
+!.env.example
+id_ed25519*
+id_rsa*
+*.pem
+*.key
+*.pfx

@@ -1,0 +1,69 @@
+{
+  "id": "relayvsr_2k",
+  "label": "2K 超分分支 (RelayVSR x2 -> Lanczos 2K 保音轨)",
+  "backend": "local",
+  "mode": "upscale",
+  "template": "relayvsr_1080p_to_2k.api.json",
+  "kind": "upscale",
+  "steps": 1,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "fps": 24,
+  "default_duration_sec": null,
+  "uses_speed_slider": false,
+  "max_refs": 0,
+  "default_upscale_2k": false,
+  "presets": {
+    "16:9": [2560, 1440],
+    "9:16": [1440, 2560]
+  },
+  "summary": "RelayVSR x2 INT8 + Flash VAE x2 + Lanczos 2K (原音轨直通)",
+  "slots": [
+    {
+      "key": "input_video",
+      "label": "待超分输入视频",
+      "mediaType": "video",
+      "required": true,
+      "maxCount": 1,
+      "description": "待超分到 2K 的输入视频文件（必填）"
+    }
+  ],
+  "params": [
+    {
+      "key": "aspect",
+      "label": "画幅比例",
+      "type": "select",
+      "options": ["16:9", "9:16"],
+      "default": "16:9"
+    },
+    {
+      "key": "seed",
+      "label": "随机种子",
+      "type": "number",
+      "min": 0,
+      "max": 2147483647,
+      "step": 1,
+      "default": 2026112201
+    },
+    {
+      "key": "steps",
+      "label": "采样步数",
+      "type": "number",
+      "default": 1,
+      "locked": true
+    },
+    {
+      "key": "sampler",
+      "label": "采样器",
+      "type": "text",
+      "default": "euler",
+      "locked": true
+    }
+  ],
+  "hints": {
+    "forbiddenPhrases": [],
+    "frameGrid": null,
+    "fps": 24,
+    "promptLanguage": "any"
+  }
+}

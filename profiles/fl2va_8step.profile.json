@@ -1,0 +1,80 @@
+{
+  "id": "fl2va_8step",
+  "label": "首帧锁死分支 (FL2VA 8步 I2VA)",
+  "backend": "local",
+  "mode": "i2va",
+  "template": "fl2va_8step.api.json",
+  "kind": "video",
+  "steps": 8,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "fps": 24,
+  "default_duration_sec": 8,
+  "uses_speed_slider": false,
+  "max_refs": 1,
+  "default_upscale_2k": false,
+  "presets": {
+    "16:9": [1344, 768],
+    "9:16": [768, 1344]
+  },
+  "summary": "minimax_h3_fl2va_pruned_int8 + fl2v_turbo_8step(1.0) + SigmaShift(12/3)",
+  "slots": [
+    {
+      "key": "first_frame",
+      "label": "首帧锁定图",
+      "mediaType": "image",
+      "required": true,
+      "maxCount": 1,
+      "description": "锁定视频首帧画面（必填）"
+    }
+  ],
+  "params": [
+    {
+      "key": "aspect",
+      "label": "画幅比例",
+      "type": "select",
+      "options": ["16:9", "9:16"],
+      "default": "16:9"
+    },
+    {
+      "key": "duration_sec",
+      "label": "时长（秒）",
+      "type": "number",
+      "min": 2,
+      "max": 15,
+      "step": 1,
+      "default": 8
+    },
+    {
+      "key": "seed",
+      "label": "随机种子",
+      "type": "number",
+      "min": 0,
+      "max": 2147483647,
+      "step": 1,
+      "default": 2026112201
+    },
+    {
+      "key": "steps",
+      "label": "采样步数",
+      "type": "number",
+      "default": 8,
+      "locked": true
+    },
+    {
+      "key": "sampler",
+      "label": "采样器",
+      "type": "text",
+      "default": "euler",
+      "locked": true
+    }
+  ],
+  "hints": {
+    "forbiddenPhrases": [],
+    "frameGrid": "17k+5",
+    "fps": 24,
+    "minFrames": 39,
+    "maxFrames": 362,
+    "promptLanguage": "zh"
+  }
+}

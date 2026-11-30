@@ -1,0 +1,81 @@
+{
+  "id": "h3_image_t2i",
+  "label": "MiniMax H3 文生图",
+  "backend": "local",
+  "mode": "t2i",
+  "template": "h3_image_t2i.api.json",
+  "kind": "image",
+  "steps": 6,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "fps": 24,
+  "max_refs": 0,
+  "presets": {
+    "1:1": [
+      2048,
+      2048
+    ],
+    "16:9": [
+      2048,
+      1152
+    ],
+    "9:16": [
+      1152,
+      2048
+    ],
+    "4:3": [
+      2048,
+      1536
+    ],
+    "3:4": [
+      1536,
+      2048
+    ]
+  },
+  "summary": "MiniMax H3 Image W4A8 本地文生图",
+  "slots": [],
+  "params": [
+    {
+      "key": "aspect",
+      "label": "画幅比例",
+      "type": "select",
+      "options": [
+        "1:1",
+        "16:9",
+        "9:16",
+        "4:3",
+        "3:4"
+      ],
+      "default": "1:1"
+    },
+    {
+      "key": "seed",
+      "label": "随机种子",
+      "type": "number",
+      "min": 0,
+      "max": 2147483647,
+      "step": 1,
+      "default": 2026112201
+    },
+    {
+      "key": "steps",
+      "label": "采样步数",
+      "type": "number",
+      "default": 6,
+      "locked": true
+    },
+    {
+      "key": "sampler",
+      "label": "采样器",
+      "type": "text",
+      "default": "euler",
+      "locked": true
+    }
+  ],
+  "hints": {
+    "forbiddenPhrases": [],
+    "frameGrid": null,
+    "fps": 24,
+    "promptLanguage": "en"
+  }
+}

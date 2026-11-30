@@ -1,0 +1,120 @@
+{
+  "id": "krea2_styleref",
+  "label": "Krea 2 画风参考",
+  "backend": "local",
+  "mode": "styleref",
+  "template": "krea2_styleref.api.json",
+  "kind": "image",
+  "steps": 8,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "fps": 24,
+  "max_refs": 2,
+  "presets": {
+    "9:16": [
+      896,
+      1344
+    ],
+    "16:9": [
+      1344,
+      768
+    ],
+    "1:1": [
+      1024,
+      1024
+    ],
+    "3:4": [
+      960,
+      1280
+    ],
+    "4:3": [
+      1280,
+      960
+    ]
+  },
+  "summary": "Krea 2 Turbo 按画风参考图与可选的内容参考图生成新图",
+  "slots": [
+    {
+      "key": "image1",
+      "label": "画风参考底图 (<Picture 1>)",
+      "mediaType": "image",
+      "required": true,
+      "maxCount": 1,
+      "description": "锁定画风、色调与笔触的参考图"
+    },
+    {
+      "key": "image2",
+      "label": "人物或内容参考图 (<Picture 2>)",
+      "mediaType": "image",
+      "required": false,
+      "maxCount": 1,
+      "description": "可选，提供需要保留的人物或画面内容"
+    }
+  ],
+  "params": [
+    {
+      "key": "aspect",
+      "label": "画幅比例",
+      "type": "select",
+      "options": [
+        "9:16",
+        "16:9",
+        "1:1",
+        "3:4",
+        "4:3"
+      ],
+      "default": "9:16"
+    },
+    {
+      "key": "seed",
+      "label": "随机种子",
+      "type": "number",
+      "min": 0,
+      "max": 2147483647,
+      "step": 1,
+      "default": 2026112201
+    },
+    {
+      "key": "steps",
+      "label": "采样步数",
+      "type": "number",
+      "default": 8,
+      "locked": true
+    },
+    {
+      "key": "sampler",
+      "label": "采样器",
+      "type": "text",
+      "default": "euler",
+      "locked": true
+    },
+    {
+      "key": "unet_model",
+      "label": "Krea 2 模型",
+      "type": "select",
+      "options": [
+        "krea2_turbo_int8_convrot.safetensors",
+        "krea2_turbo_nvfp4.safetensors"
+      ],
+      "default": "krea2_turbo_int8_convrot.safetensors"
+    },
+    {
+      "key": "lora_strength",
+      "label": "画风参考 LoRA 强度",
+      "type": "number",
+      "min": 0,
+      "max": 1.2,
+      "step": 0.05,
+      "default": 1.0
+    }
+  ],
+  "hints": {
+    "forbiddenPhrases": [],
+    "frameGrid": null,
+    "fps": 24,
+    "promptLanguage": "en",
+    "promptNotes": [
+      "用 <Picture 1> 指代画风参考图，用 <Picture 2> 指代可选的人物或内容参考图。"
+    ]
+  }
+}

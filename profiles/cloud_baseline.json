@@ -1,0 +1,457 @@
+{
+  "schema_version": 2,
+  "updated_at": "2026-11-21",
+  "default_account": "head1",
+  "default_session": "obj004-h3",
+  "default_gpu": "A100",
+  "default_profile": "u32-1080p-2k",
+  "default_upscale_2k": true,
+  "monitor_host": "127.0.0.1",
+  "monitor_port": 8198,
+  "tunnel_local_port": 8201,
+  "tunnel_remote_port": 8188,
+  "ssh_cooldown_seconds": 12,
+  "idle_watchdog_minutes": 15,
+  "stop_on_bootstrap_fail": true,
+  "preserve_on_task_error": true,
+  "sage_attention_policy": "probe-then-bypass",
+  "private_assets_hf_repo": "your-hf-username/minimax-h3-private-assets",
+  "sage_wheel_hf_repo": "your-hf-username/minimax-h3-private-assets",
+  "custom_nodes": [
+    {
+      "name": "ComfyUI-KJNodes",
+      "source": "git",
+      "repo_url": "https://github.com/kijai/ComfyUI-KJNodes.git",
+      "install_requirements": true
+    },
+    {
+      "name": "rgthree-comfy",
+      "source": "git",
+      "repo_url": "https://github.com/rgthree/rgthree-comfy.git",
+      "install_requirements": false
+    },
+    {
+      "name": "comfyui-ki-nodes",
+      "source": "hf_tarball",
+      "repo_id": "your-hf-username/minimax-h3-private-assets",
+      "repo_file": "custom_nodes/comfyui-ki-nodes.tar.gz",
+      "install_requirements": false
+    },
+    {
+      "name": "ComfyUI-YCNodes-MiniMax-H3",
+      "source": "hf_tarball",
+      "repo_id": "your-hf-username/minimax-h3-private-assets",
+      "repo_file": "custom_nodes/ComfyUI-YCNodes-MiniMax-H3.tar.gz",
+      "install_requirements": false
+    }
+  ],
+  "gpu_catalog": {
+    "A100": {
+      "label": "NVIDIA A100 (80GB High-RAM / 40GB)",
+      "vram_gib": 80,
+      "cu_per_hour": 7.8,
+      "recommended": true,
+      "notes": "云端默认 1080P+2K 推荐卡：80GB 零 offload，预估 U32 1080P ~8-12min + RelayVSR 2K ~1min（~1.2-1.6 CU/镜）"
+    },
+    "G4": {
+      "label": "RTX PRO 6000 Blackwell (96GB VRAM / 190GB RAM)",
+      "vram_gib": 96,
+      "cu_per_hour": 10.05,
+      "recommended": true,
+      "notes": "96GB Blackwell 极速批跑推荐：预估 U32 1080P ~5-8min + RelayVSR 2K ~0.6min（~1.0-1.4 CU/镜）"
+    },
+    "H100": {
+      "label": "NVIDIA H100 (80GB VRAM)",
+      "vram_gib": 80,
+      "cu_per_hour": 11.85,
+      "recommended": false,
+      "notes": "高峰较难抢，按需选用"
+    },
+    "L4": {
+      "label": "NVIDIA L4 (24GB VRAM / 52GB RAM)",
+      "vram_gib": 24,
+      "cu_per_hour": 1.94,
+      "recommended": false,
+      "notes": "仅适合 768P 轻量测试；不建议跑 1080P（小显存串流反而比 A100/G4 更慢更费 CU）"
+    }
+  },
+  "baseline_rules": {
+    "forbidden_prompt_phrases_with_speed_slider": [
+      "慢动作",
+      "slow motion",
+      "slow-motion",
+      "slowmo"
+    ],
+    "known_bad_field_renames": {
+      "MiniMaxH3SigmaShift": {
+        "video_shift": "shift_video",
+        "audio_shift": "shift_audio"
+      }
+    },
+    "cobijada_ref2va_expected": {
+      "unet": "Cobijada_H3_Hybrid_Uncensored_pruned_hybrid_int8_convrot_pruned.safetensors",
+      "clip": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "video_vae": "minimax_h3_video_vae_fp16.safetensors",
+      "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
+      "loras": [
+        {
+          "name": "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+          "strength": 1.0
+        },
+        {
+          "name": "Motion_Repair_V2.safetensors",
+          "strength": 0.6
+        },
+        {
+          "name": "H3_speed_slider_1.1.safetensors",
+          "strength": 1.5
+        }
+      ],
+      "sampler": "res_multistep",
+      "allowed_samplers": [
+        "res_multistep"
+      ],
+      "scheduler": "simple",
+      "steps": 8
+    },
+    "u32_selflift_1080p_expected": {
+      "unet": "Cobijada_H3_Hybrid_Uncensored_pruned_hybrid_int8_convrot_pruned.safetensors",
+      "allowed_unets": [
+        "Cobijada_H3_Hybrid_Uncensored_pruned_hybrid_int8_convrot_pruned.safetensors",
+        "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8-local.safetensors"
+      ],
+      "clip": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "video_vae": "minimax_h3_video_vae_fp16.safetensors",
+      "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
+      "upscaler": "minimax_h3_latent_upscaler_3d_bf16.safetensors",
+      "loras": [
+        {
+          "name": "minimax_h3_turbo_v4_step600_ema.safetensors",
+          "strength": 1.0
+        },
+        {
+          "name": "Motion_Repair_V2.safetensors",
+          "strength": 0.25
+        }
+      ],
+      "sampler": "euler",
+      "allowed_samplers": [
+        "euler"
+      ],
+      "scheduler": "simple",
+      "steps": 10
+    },
+    "relayvsr_2k_expected": {
+      "unet": "relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "vae": "relayvsr_flash_vae_x2_fp32.safetensors",
+      "sampler": "euler",
+      "allowed_samplers": [
+        "euler"
+      ],
+      "scheduler": "simple",
+      "steps": 1
+    },
+    "fl2va_8step_expected": {
+      "unet": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "clip": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "video_vae": "minimax_h3_video_vae_fp16.safetensors",
+      "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
+      "loras": [
+        {
+          "name": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+          "strength": 1.0
+        }
+      ],
+      "sampler": "euler",
+      "allowed_samplers": [
+        "euler",
+        "res_multistep"
+      ],
+      "scheduler": "simple",
+      "steps": 8
+    }
+  },
+  "assets": {
+    "cobijada_unet": {
+      "subdir": "diffusion_models",
+      "filename": "Cobijada_H3_Hybrid_Uncensored_pruned_hybrid_int8_convrot_pruned.safetensors",
+      "size_bytes": 20970382008,
+      "source": "huggingface",
+      "repo_id": "Winnougan/Cobijada_Minimax-H3_Hybrid_Pruned_ComfyUI",
+      "repo_file": "Cobijada_H3_Hybrid_Uncensored_pruned_hybrid_int8_convrot_pruned.safetensors"
+    },
+    "fl2va_unet": {
+      "subdir": "diffusion_models",
+      "filename": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+      "size_bytes": 20970379616,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/MiniMax-H3",
+      "repo_file": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors"
+    },
+    "qwen3vl_int8": {
+      "subdir": "text_encoders",
+      "filename": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "size_bytes": 27141342152,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/MiniMax-H3",
+      "repo_file": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
+    },
+    "video_vae_fp16": {
+      "subdir": "vae",
+      "filename": "minimax_h3_video_vae_fp16.safetensors",
+      "size_bytes": 5207808496,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/MiniMax-H3",
+      "repo_file": "vae/minimax_h3_video_vae_fp16.safetensors"
+    },
+    "audio_vae_fp32": {
+      "subdir": "vae",
+      "filename": "minimax_h3_audio_vae_fp32.safetensors",
+      "size_bytes": 605254808,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/MiniMax-H3",
+      "repo_file": "vae/minimax_h3_audio_vae_fp32.safetensors"
+    },
+    "ref2v_turbo_8step_v10": {
+      "subdir": "loras",
+      "filename": "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+      "size_bytes": 1956193000,
+      "source": "huggingface",
+      "repo_id": "lightx2v/Minimax-h3-Turbo",
+      "repo_file": "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors"
+    },
+    "fl2v_turbo_8step_v10": {
+      "subdir": "loras",
+      "filename": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+      "size_bytes": 1956193000,
+      "source": "huggingface",
+      "repo_id": "lightx2v/Minimax-h3-Turbo",
+      "repo_file": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"
+    },
+    "turbo_v4_step600_ema": {
+      "subdir": "loras",
+      "filename": "minimax_h3_turbo_v4_step600_ema.safetensors",
+      "size_bytes": 779849816,
+      "source": "huggingface",
+      "repo_id": "your-hf-username/minimax-h3-private-assets",
+      "repo_file": "loras/minimax_h3_turbo_v4_step600_ema.safetensors"
+    },
+    "motion_repair_v2": {
+      "subdir": "loras",
+      "filename": "Motion_Repair_V2.safetensors",
+      "size_bytes": 155110272,
+      "source": "huggingface",
+      "repo_id": "JOKER141/MiniMax-H3-General-Motion-Continuity-Repair",
+      "repo_file": "Motion_Repair_V2.safetensors"
+    },
+    "speed_slider_11": {
+      "subdir": "loras",
+      "filename": "H3_speed_slider_1.1.safetensors",
+      "size_bytes": 10093356,
+      "source": "local_push",
+      "repo_id": "your-hf-username/minimax-h3-private-assets",
+      "repo_file": "loras/H3_speed_slider_1.1.safetensors",
+      "local_relpath": "loras/H3_speed_slider_1.1.safetensors",
+      "notes": "仅 9.6 MiB；可同步至私有 HF 仓 (${H3_PRIVATE_ASSETS_HF_REPO})，同时保留 local_push 零网络兜底"
+    },
+    "latent_upscaler_3d_bf16": {
+      "subdir": "latent_upscale_models",
+      "filename": "minimax_h3_latent_upscaler_3d_bf16.safetensors",
+      "size_bytes": 690592992,
+      "source": "huggingface",
+      "repo_id": "your-hf-username/minimax-h3-private-assets",
+      "repo_file": "latent_upscale_models/minimax_h3_latent_upscaler_3d_bf16.safetensors"
+    },
+    "taeh3_approx": {
+      "subdir": "vae_approx",
+      "filename": "taeh3.safetensors",
+      "size_bytes": 22709752,
+      "source": "huggingface",
+      "repo_id": "your-hf-username/minimax-h3-private-assets",
+      "repo_file": "vae_approx/taeh3.safetensors"
+    },
+    "relayvsr_x2_unet": {
+      "subdir": "diffusion_models",
+      "filename": "relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "size_bytes": 5163295248,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/RelayVSR",
+      "repo_file": "diffusion_models/relayvsr_x2_lightx2v_int8_convrot.safetensors",
+      "local_relpath": "diffusion_models/RelayVSR/relayvsr_x2_lightx2v_int8_convrot.safetensors"
+    },
+    "relayvsr_x2_vae": {
+      "subdir": "vae",
+      "filename": "relayvsr_flash_vae_x2_fp32.safetensors",
+      "size_bytes": 127759464,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/RelayVSR",
+      "repo_file": "vae/relayvsr_flash_vae_x2_fp32.safetensors",
+      "local_relpath": "vae/RelayVSR/relayvsr_flash_vae_x2_fp32.safetensors"
+    },
+    "krea2_turbo_int8": {
+      "subdir": "diffusion_models",
+      "filename": "krea2_turbo_int8_convrot.safetensors",
+      "size_bytes": 13492686496,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/Krea-2",
+      "repo_file": "diffusion_models/krea2_turbo_int8_convrot.safetensors"
+    },
+    "qwen3vl_4b_int8": {
+      "subdir": "text_encoders",
+      "filename": "qwen3vl_4b_int8_convrot.safetensors",
+      "size_bytes": 4858559240,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/Krea-2",
+      "repo_file": "text_encoders/qwen3vl_4b_int8_convrot.safetensors"
+    },
+    "qwen_image_vae": {
+      "subdir": "vae",
+      "filename": "qwen_image_vae.safetensors",
+      "size_bytes": 253806246,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/Krea-2",
+      "repo_file": "vae/qwen_image_vae.safetensors"
+    },
+    "krea2_style_reference": {
+      "subdir": "loras",
+      "filename": "krea2_style_reference.safetensors",
+      "size_bytes": 457111760,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/Krea-2",
+      "repo_file": "loras/krea2_style_reference.safetensors"
+    },
+    "krea2_retroanime": {
+      "subdir": "loras",
+      "filename": "krea2_retroanime.safetensors",
+      "size_bytes": 469291992,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/Krea-2",
+      "repo_file": "loras/krea2_retroanime.safetensors"
+    },
+    "krea2_darkbrush": {
+      "subdir": "loras",
+      "filename": "krea2_darkbrush.safetensors",
+      "size_bytes": 469291992,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/Krea-2",
+      "repo_file": "loras/krea2_darkbrush.safetensors"
+    },
+    "krea2_softwatercolor": {
+      "subdir": "loras",
+      "filename": "krea2_softwatercolor.safetensors",
+      "size_bytes": 469291992,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/Krea-2",
+      "repo_file": "loras/krea2_softwatercolor.safetensors"
+    },
+    "h3_image_int8": {
+      "subdir": "diffusion_models",
+      "filename": "minimax_h3_image_pruned_int8_convrot.safetensors",
+      "size_bytes": 20979314802,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/MiniMax-H3-Image",
+      "repo_file": "diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors"
+    },
+    "h3_image_vae_fp16": {
+      "subdir": "vae",
+      "filename": "minimax_h3_image_vae_fp16.safetensors",
+      "size_bytes": 1168505312,
+      "source": "huggingface",
+      "repo_id": "Comfy-Org/MiniMax-H3-Image",
+      "repo_file": "vae/minimax_h3_image_vae_fp16.safetensors"
+    },
+    "anime_2d_style_v1": {
+      "subdir": "loras",
+      "filename": "MiniMax_H3_Anime_2D_Style_v1.safetensors",
+      "size_bytes": 155109832,
+      "source": "huggingface",
+      "repo_id": "akhaliq/MiniMax-H3-Anime-2D-Style-LoRA",
+      "repo_file": "checkpoints/anime_anime2d_h3_v1_anime2d_h3_v1.safetensors"
+    },
+    "h3_ref2v_anime_slider_v1": {
+      "subdir": "loras",
+      "filename": "H3_Ref2V_Anime_Slider_v1.safetensors",
+      "size_bytes": 77580464,
+      "source": "huggingface",
+      "repo_id": "adf99/H3_Ref2V_Anime_Slider_v1",
+      "repo_file": "H3_Ref2V_Anime_Slider_v1.safetensors"
+    }
+  },
+  "profiles": {
+    "u32-1080p-2k": {
+      "label": "云端默认：U32 SelfLift 1080P + RelayVSR 2K 超分（兼跑 Cobijada 768P）",
+      "description": "第二基线常驻满配：1080P SelfLift 直出 + 顺手 RelayVSR 超分 2K + 兼容第一基线 768P，约 58.9 GiB",
+      "assets": [
+        "cobijada_unet",
+        "qwen3vl_int8",
+        "video_vae_fp16",
+        "audio_vae_fp32",
+        "turbo_v4_step600_ema",
+        "motion_repair_v2",
+        "latent_upscaler_3d_bf16",
+        "taeh3_approx",
+        "relayvsr_x2_unet",
+        "relayvsr_x2_vae",
+        "ref2v_turbo_8step_v10",
+        "speed_slider_11"
+      ]
+    },
+    "cobijada-ref2va": {
+      "label": "第一基线：Cobijada 8步三LoRA 768P 多参考",
+      "description": "轻量 768P Ref2VA 生产基线，约 52.2 GiB",
+      "assets": [
+        "cobijada_unet",
+        "qwen3vl_int8",
+        "video_vae_fp16",
+        "audio_vae_fp32",
+        "ref2v_turbo_8step_v10",
+        "motion_repair_v2",
+        "speed_slider_11"
+      ]
+    },
+    "cobijada-both": {
+      "label": "Cobijada Ref2VA + FL2VA 8步 双分支全套",
+      "description": "同时支持多参考与首尾帧/图生锁死，约 73.5 GiB",
+      "assets": [
+        "cobijada_unet",
+        "fl2va_unet",
+        "qwen3vl_int8",
+        "video_vae_fp16",
+        "audio_vae_fp32",
+        "ref2v_turbo_8step_v10",
+        "fl2v_turbo_8step_v10",
+        "motion_repair_v2",
+        "speed_slider_11"
+      ]
+    },
+    "fl2va-8step": {
+      "label": "FL2VA 8步 首尾帧/图生单分支",
+      "description": "纯首帧/首尾帧锁死 I2VA 分支，约 52.0 GiB",
+      "assets": [
+        "fl2va_unet",
+        "qwen3vl_int8",
+        "video_vae_fp16",
+        "audio_vae_fp32",
+        "fl2v_turbo_8step_v10"
+      ]
+    },
+    "style-wash-k2-h3": {
+      "label": "云端画风赛马洗图栈：Krea 2 INT8 + H3 Image INT8 + 2D Anime LoRAs",
+      "description": "全 HF Xet 拉取 K2 (T2I/I2I/StyleRef + retroanime/darkbrush/softwatercolor) 与 H3 Image INT8 编辑栈及 2D Anime LoRA，约 70 GiB",
+      "assets": [
+        "krea2_turbo_int8",
+        "qwen3vl_4b_int8",
+        "qwen_image_vae",
+        "krea2_style_reference",
+        "krea2_retroanime",
+        "krea2_darkbrush",
+        "krea2_softwatercolor",
+        "h3_image_int8",
+        "qwen3vl_int8",
+        "h3_image_vae_fp16",
+        "anime_2d_style_v1",
+        "h3_ref2v_anime_slider_v1"
+      ]
+    }
+  }
+}

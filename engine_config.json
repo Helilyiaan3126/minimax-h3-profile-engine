@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "engine_root": ".",
+  "runtime_root": "./runtime",
+  "host": "127.0.0.1",
+  "port": 8199,
+  "local_comfyui_url": "http://127.0.0.1:8188",
+  "comfyui_input_dir": "./input",
+  "comfyui_output_dir": "./output",
+  "input_root": "./input",
+  "model_root": "./models",
+  "python_exe": "python",
+  "cloud_python_exe": "python",
+  "cloud_default_account": "head1",
+  "cloud_default_session": "obj004-h3",
+  "cloud_default_gpu": "A100",
+  "cloud_tunnel_url": "http://127.0.0.1:8201",
+  "cloud_default_provider": "autodl",
+  "autodl_default_session": "autodl-h3",
+  "autodl_default_app_uuid": "ioBLIFWG1b",
+  "autodl_default_app_version": "latest",
+  "autodl_data_centers": [
+    "westDC3",
+    "beijingDC2"
+  ],
+  "autodl_gpu_fallback_1080p": [
+    "pro6000-p",
+    "v-48g",
+    "h800"
+  ],
+  "autodl_gpu_fallback_768p": [
+    "v-32g-p",
+    "5090-p",
+    "pro6000-p"
+  ],
+  "autodl_tunnel_local_port": 8202,
+  "frame_grid": {
+    "formula": "17*k+5",
+    "fps": 24,
+    "min_frames": 39,
+    "max_frames": 362
+  }
+}

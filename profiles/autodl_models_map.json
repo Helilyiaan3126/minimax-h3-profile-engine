@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "default_app_uuid": "ioBLIFWG1b",
+  "default_app_version": "latest",
+  "alternative_apps": {
+    "comfyui_cn": "ioBLIFWG1b",
+    "zealman_h3": "spcwDDc6XW"
+  },
+  "default_data_centers": [
+    "westDC3",
+    "beijingDC2"
+  ],
+  "gpu_specs": {
+    "pro6000-p": {
+      "label": "PRO6000-96G",
+      "vram_gib": 96,
+      "price_rmb_per_hour": 8.36,
+      "tier": "1080p"
+    },
+    "v-48g": {
+      "label": "4090-48G",
+      "vram_gib": 48,
+      "price_rmb_per_hour": 4.5,
+      "tier": "1080p"
+    },
+    "h800": {
+      "label": "H800-80G",
+      "vram_gib": 80,
+      "price_rmb_per_hour": 9.0,
+      "tier": "1080p"
+    },
+    "v-32g-p": {
+      "label": "4080(S)-32G",
+      "vram_gib": 32,
+      "price_rmb_per_hour": 1.68,
+      "tier": "768p"
+    },
+    "5090-p": {
+      "label": "5090-32G",
+      "vram_gib": 32,
+      "price_rmb_per_hour": 6.46,
+      "tier": "768p"
+    }
+  },
+  "profile_gpu_fallbacks": {
+    "u32-1080p-2k": [
+      "pro6000-p",
+      "v-48g",
+      "h800"
+    ],
+    "cobijada-ref2va": [
+      "v-32g-p",
+      "5090-p",
+      "pro6000-p"
+    ],
+    "fl2va-8step": [
+      "v-32g-p",
+      "5090-p",
+      "pro6000-p"
+    ],
+    "cobijada-both": [
+      "v-32g-p",
+      "5090-p",
+      "pro6000-p"
+    ],
+    "style-wash-k2-h3": [
+      "v-32g-p",
+      "5090-p",
+      "pro6000-p"
+    ]
+  },
+  "assets": {
+    "cobijada_unet": "/.autodl/86/77/8a/86778a03dfccf4f3d150e6ec99ae7050",
+    "fl2va_unet": "/.autodl/Comfy-Org/MiniMax-H3/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+    "qwen3vl_int8": "/.autodl/Comfy-Org/MiniMax-H3/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+    "video_vae_fp16": "/.autodl/Comfy-Org/MiniMax-H3/vae/minimax_h3_video_vae_fp16.safetensors",
+    "audio_vae_fp32": "/.autodl/Comfy-Org/MiniMax-H3/vae/minimax_h3_audio_vae_fp32.safetensors",
+    "ref2v_turbo_8step_v10": "/.autodl/77/0c/18/770c18b12a4560787c83d72aeea9b9d6",
+    "fl2v_turbo_8step_v10": "/.autodl/34/96/d1/3496d1ffa7bedbbb2513f541b94dfc27",
+    "turbo_v4_step600_ema": "/.autodl/8b/b5/39/8bb5391bc99b98427e09d6d3f9868220",
+    "motion_repair_v2": "/.autodl/b3/b8/30/b3b830291f5df8182827ac7b318c3002",
+    "speed_slider_11": "/.autodl/83/e2/3d/83e23d3816f6ac855a110dcf33b5102e",
+    "latent_upscaler_3d_bf16": "/.autodl/28/8b/fd/288bfdd07be4e76e06ac05cbac664cdb",
+    "taeh3_approx": "/.autodl/5c/4d/2e/5c4d2e7b4f3ef8c6b440a92c6bdf3015",
+    "relayvsr_x2_unet": "/.autodl/27/36/e2/2736e205f4177a57c477fc28a6d281c7",
+    "relayvsr_x2_vae": "/.autodl/60/91/d2/6091d2422003489f5ea71607abebcbf3",
+    "krea2_turbo_int8": "/.autodl/d8/1a/6f/d81a6f83e8acf36fe43fc7cd361a8ff2",
+    "qwen3vl_4b_int8": "/.autodl/2f/56/c9/2f56c9fcf611872953379be20ab11197",
+    "qwen_image_vae": "/.autodl/circlestone-labs/Anima/split_files/vae/qwen_image_vae.safetensors",
+    "krea2_style_reference": "/.autodl/13/62/0f/13620f1f1668828e2f933634293b488c",
+    "krea2_retroanime": "/.autodl/dd/13/48/dd13484d72e441ad10a31013ed47cf8a",
+    "krea2_softwatercolor": "/.autodl/70/42/fa/7042fadaa512ff915f08658186dfe7a9",
+    "h3_image_int8": "/.autodl/e8/07/8a/e8078ad3bbe7c590efc2fef677f8ac7f",
+    "h3_image_vae_fp16": "/.autodl/f3/0e/e3/f30ee3edb1b41c7799833bbd92556a62"
+  }
+}

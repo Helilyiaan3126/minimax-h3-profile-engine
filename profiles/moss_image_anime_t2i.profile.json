@@ -1,0 +1,96 @@
+{
+  "id": "moss_image_anime_t2i",
+  "label": "MOSS 动漫文生图",
+  "backend": "local",
+  "mode": "t2i",
+  "template": "moss_image_anime_t2i.api.json",
+  "kind": "image",
+  "steps": 6,
+  "sampler": "euler",
+  "scheduler": "simple",
+  "fps": 24,
+  "max_refs": 0,
+  "presets": {
+    "9:16": [
+      896,
+      1344
+    ],
+    "16:9": [
+      1344,
+      768
+    ],
+    "1:1": [
+      1024,
+      1024
+    ],
+    "3:4": [
+      960,
+      1280
+    ],
+    "4:3": [
+      1280,
+      960
+    ]
+  },
+  "summary": "MOSS Image SFT INT8 搭配 Anime LoRA",
+  "slots": [],
+  "params": [
+    {
+      "key": "aspect",
+      "label": "画幅比例",
+      "type": "select",
+      "options": [
+        "9:16",
+        "16:9",
+        "1:1",
+        "3:4",
+        "4:3"
+      ],
+      "default": "9:16"
+    },
+    {
+      "key": "seed",
+      "label": "随机种子",
+      "type": "number",
+      "min": 0,
+      "max": 2147483647,
+      "step": 1,
+      "default": 2026112201
+    },
+    {
+      "key": "steps",
+      "label": "采样步数",
+      "type": "select",
+      "default": 6,
+      "options": [
+        4,
+        6
+      ]
+    },
+    {
+      "key": "sampler",
+      "label": "采样器",
+      "type": "text",
+      "default": "euler",
+      "locked": true
+    },
+    {
+      "key": "lora_strength",
+      "label": "动漫 LoRA 强度",
+      "type": "number",
+      "min": 0,
+      "max": 1.2,
+      "step": 0.05,
+      "default": 0.85
+    }
+  ],
+  "hints": {
+    "forbiddenPhrases": [],
+    "frameGrid": null,
+    "fps": 24,
+    "promptLanguage": "zh",
+    "promptNotes": [
+      "在提示词开头加 anime character，再描述人物和画面。"
+    ]
+  }
+}

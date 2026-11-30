@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>H3 Engine · 开拍审核与编译工作台</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --card: #1e222b; --line: #2b313f;
+    --text: #e6e9ef; --muted: #9aa3b2; --accent: #4c8dff;
+    --ok: #2ecc71; --warn: #f1c40f; --err: #e74c3c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); display: grid; grid-template-columns: 310px 1fr; height: 100vh; overflow: hidden; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+  header { padding: 14px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+  header h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: .3px; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .st-compiled { background: #3b3216; color: var(--warn); }
+  .st-approved, .st-done { background: #143322; color: var(--ok); }
+  .st-rejected, .st-failed { background: #3a1818; color: var(--err); }
+  .st-queued, .st-running { background: #162a4a; color: var(--accent); }
+  .list { overflow-y: auto; padding: 8px; flex: 1; }
+  .item { padding: 10px 12px; border: 1px solid transparent; border-radius: 8px; cursor: pointer; margin-bottom: 6px; background: var(--card); }
+  .item:hover { border-color: #3d465a; }
+  .item.active { border-color: var(--accent); background: #202838; }
+  .item .top { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+  .item .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  main { overflow-y: auto; padding: 20px 24px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding-bottom: 16px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
+  .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 7px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+  button:hover { border-color: #55607a; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.ok { background: #1e8449; border-color: #1e8449; color: #fff; }
+  button.danger { background: #922b21; border-color: #922b21; color: #fff; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .shot { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .shot-head { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .kv { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); }
+  .kv span { background: var(--card); padding: 3px 8px; border-radius: 5px; border: 1px solid var(--line); }
+  .refs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 12px 0; }
+  .ref-card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .ref-card img { width: 100%; height: 180px; object-fit: contain; background: #0a0c0f; display: block; cursor: zoom-in; }
+  .ref-card .cap { padding: 6px 8px; font-size: 11px; color: var(--muted); word-break: break-all; }
+  .prompt-box { background: #12151b; border: 1px solid var(--line); border-radius: 8px; padding: 12px; white-space: pre-wrap; font-size: 13px; margin-top: 8px; }
+  .sec-label { font-size: 12px; color: var(--muted); margin-top: 10px; font-weight: 600; }
+  .empty { color: var(--muted); padding: 48px 0; text-align: center; }
+  .warn-box { background: #332a12; border: 1px solid #6b561c; color: #f7dc6f; padding: 8px 12px; border-radius: 6px; font-size: 12px; margin-top: 8px; }
+  .jobs-sec { border-top: 1px solid var(--line); padding: 10px 12px; max-height: 220px; overflow-y: auto; }
+  .jobs-sec h2 { margin: 0 0 8px; font-size: 12px; color: var(--muted); text-transform: uppercase; }
+  .job-row { font-size: 12px; padding: 6px 8px; background: var(--card); border-radius: 6px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1>H3 Engine · 审核台</h1>
+    <button onclick="refreshAll()" title="刷新">刷新</button>
+  </header>
+  <div class="list" id="batchList"></div>
+  <div class="jobs-sec">
+    <h2>最近执行任务</h2>
+    <div id="jobList"></div>
+  </div>
+</aside>
+<main id="detail"><div class="empty">选择左侧批次查看编译结果、参考图与完整中文提示词</div></main>
+<script>
+let currentBatchId = new URLSearchParams(location.search).get('batch') || '';
+
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || (d.errors && d.errors.join('; ')) || r.statusText);
+  return d;
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+
+async function refreshAll() {
+  const [bRes, jRes] = await Promise.all([api('/api/batches'), api('/api/jobs')]);
+  const bl = document.getElementById('batchList');
+  if (!bRes.batches.length) {
+    bl.innerHTML = '<div class="empty">暂无编译批次<br/>使用 h3 compile 提交 Spec</div>';
+  } else {
+    if (!currentBatchId) currentBatchId = bRes.batches[0].batch_id;
+    bl.innerHTML = bRes.batches.map(b => `
+      <div class="item ${b.batch_id === currentBatchId ? 'active' : ''}" onclick="selectBatch('${esc(b.batch_id)}')">
+        <div class="top">
+          <div class="title">${esc(b.title)}</div>
+          <span class="pill st-${esc(b.status)}">${esc(b.status)}</span>
+        </div>
+        <div class="meta">${esc(b.project_id)} · ${b.shot_count}镜 · ${esc(b.created_at.slice(5,16))}</div>
+      </div>
+    `).join('');
+  }
+  const jl = document.getElementById('jobList');
+  jl.innerHTML = jRes.jobs.slice(0, 8).map(j => `
+    <div class="job-row">
+      <div style="display:flex;justify-content:space-between;gap:6px;">
+        <strong>${esc(j.job_id)}</strong>
+        <span class="pill st-${esc(j.status)}">${esc(j.status)} (${j.completed_shots}/${j.total_shots})</span>
+      </div>
+      <div style="color:var(--muted);margin-top:2px;">${esc(j.current_shot || j.error || (j.results?.[0]?.video_path || ''))}</div>
+    </div>
+  `).join('') || '<div style="color:var(--muted);font-size:12px;">暂无任务</div>';
+
+  if (currentBatchId) await loadBatch(currentBatchId);
+}
+
+async function selectBatch(id) {
+  currentBatchId = id;
+  history.replaceState(null, '', '/?batch=' + encodeURIComponent(id));
+  await refreshAll();
+}
+
+async function loadBatch(id) {
+  const b = await api('/api/batches/' + encodeURIComponent(id));
+  const el = document.getElementById('detail');
+  const canRun = b.status === 'approved';
+  el.innerHTML = `
+    <div class="bar">
+      <div>
+        <h2 style="margin:0 0 4px;">${esc(b.title)} <span class="pill st-${esc(b.status)}">${esc(b.status)}</span></h2>
+        <div style="color:var(--muted);font-size:12px;">批次: ${esc(b.batch_id)} · 项目: ${esc(b.project_id)} · 镜数: ${b.shot_count} · 备注: ${esc(b.reviewer_note || '无')}</div>
+      </div>
+      <div class="btns">
+        <button class="ok" onclick="decide('${esc(b.batch_id)}','approve')">批准开拍</button>
+        <button class="danger" onclick="decide('${esc(b.batch_id)}','reject')">打回修改</button>
+        <button class="primary" ${canRun ? '' : 'disabled'} onclick="runBatch('${esc(b.batch_id)}')">提交执行</button>
+      </div>
+    </div>
+    ${b.shots.map((s, idx) => `
+      <div class="shot">
+        <div class="shot-head">
+          <strong>#${idx + 1} ${esc(s.shot_id)}</strong>
+          <div class="kv">
+            <span>${esc(s.profile)}</span>
+            <span>后端: ${esc(s.backend)}</span>
+            <span>${s.width}×${s.height} (${esc(s.aspect)})</span>
+            <span>${s.frames ?? '-'}帧 / ${s.actual_duration_sec ?? '-'}s @ ${s.fps}fps</span>
+            <span>步数: ${s.steps} (${esc(s.sampler)})</span>
+            <span>Seed: ${s.seed}</span>
+            ${s.upscale_2k ? '<span>顺手2K超分</span>' : ''}
+            <span>Hash: ${esc(s.compile_hash)}</span>
+          </div>
+        </div>
+        ${(s.warnings || []).map(w => `<div class="warn-box">提示：${esc(w)}</div>`).join('')}
+        ${s.input_files?.length ? `
+          <div class="sec-label">参考素材绑定 (${s.input_files.length})</div>
+          <div class="refs">
+            ${s.input_files.map(f => `
+              <div class="ref-card">
+                <a href="/api/image?path=${encodeURIComponent(f.source_path)}" target="_blank">
+                  <img src="/api/image?path=${encodeURIComponent(f.source_path)}" alt="${esc(f.slot)}" />
+                </a>
+                <div class="cap"><strong>${esc(f.slot)}</strong><br/>${esc(f.source_path.split(/[\\\\/]/).pop())}</div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+        <div class="sec-label">完整中文提示词</div>
+        <div class="prompt-box">${esc(s.prompt_zh || '(超分模式无提示词)')}</div>
+        ${s.prompt_exec && s.prompt_exec !== s.prompt_zh ? `
+          <div class="sec-label">实际送模原文</div>
+          <div class="prompt-box">${esc(s.prompt_exec)}</div>
+        ` : ''}
+        <div class="sec-label">输出目录：${esc(s.output_dir)}</div>
+      </div>
+    `).join('')}
+  `;
+}
+
+async function decide(id, action) {
+  const note = prompt(action === 'approve' ? '批准备注（可留空）' : '请填写打回修改意见：', '');
+  if (note === null) return;
+  try {
+    await api(`/api/batches/${encodeURIComponent(id)}/${action}`, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({note})
+    });
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+
+async function runBatch(id) {
+  if (!confirm('确认将已批准批次提交给引擎执行？')) return;
+  try {
+    const res = await api(`/api/batches/${encodeURIComponent(id)}/run`, {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}'
+    });
+    alert('已入队执行，任务 ID：' + res.job_id);
+    await refreshAll();
+  } catch (e) { alert(e.message); }
+}
+
+refreshAll();
+setInterval(refreshAll, 8000);
+</script>
+</body>
+</html>

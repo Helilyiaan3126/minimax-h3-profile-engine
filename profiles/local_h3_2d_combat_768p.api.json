@@ -1,0 +1,196 @@
+{
+  "10": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "Cobijada_H3_Hybrid_Uncensored_pruned_hybrid_int8_convrot_pruned.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "11": {
+    "class_type": "MiniMaxH3MemoryEfficientSageAttentionPatch",
+    "inputs": {
+      "model": ["10", 0]
+    }
+  },
+  "12": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": ["11", 0],
+      "lora_name": "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+      "strength_model": 1.0
+    }
+  },
+  "16": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": ["12", 0],
+      "lora_name": "H3_Combat_V2.safetensors",
+      "strength_model": 0.65
+    }
+  },
+  "17": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": ["16", 0],
+      "lora_name": "H3_ActionGraft_v1.safetensors",
+      "strength_model": 0.55
+    }
+  },
+  "18": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": ["17", 0],
+      "lora_name": "Motion_Repair_V2.safetensors",
+      "strength_model": 0.45
+    }
+  },
+  "18b": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": ["18", 0],
+      "lora_name": "H3_Ref2V_Anime_Slider_v1.safetensors",
+      "strength_model": 0.85
+    }
+  },
+  "13": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
+      "type": "minimax",
+      "device": "default"
+    }
+  },
+  "14": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_fp16.safetensors"
+    }
+  },
+  "15": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    }
+  },
+  "20": {
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "inputs": {
+      "clip": ["13", 0],
+      "vae": ["14", 0],
+      "audio_vae": ["15", 0],
+      "prompt": "__PROMPT__",
+      "width": 1344,
+      "height": 768,
+      "length": 124,
+      "ref_image_size": "match",
+      "ref_images.ref_image_0": ["40", 0],
+      "ref_images.ref_image_1": ["41", 0],
+      "ref_images.ref_image_2": ["42", 0],
+      "ref_images.ref_image_3": ["43", 0]
+    }
+  },
+  "20b": {
+    "class_type": "H3KitSemanticBridge",
+    "inputs": {
+      "conditioning": ["20", 0],
+      "enabled": true,
+      "adapter": "BUNNY_H3_ActionLogic_Bridge_V2.safetensors",
+      "alpha": 0.1,
+      "magnitude_match": "per_token"
+    }
+  },
+  "21": {
+    "class_type": "BasicGuider",
+    "inputs": {
+      "model": ["18b", 0],
+      "conditioning": ["20b", 0]
+    }
+  },
+  "22": {
+    "class_type": "KSamplerSelect",
+    "inputs": {
+      "sampler_name": "res_multistep"
+    }
+  },
+  "23": {
+    "class_type": "BasicScheduler",
+    "inputs": {
+      "model": ["18b", 0],
+      "scheduler": "simple",
+      "steps": 8,
+      "denoise": 1.0
+    }
+  },
+  "24": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 2026112302
+    }
+  },
+  "25": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": ["24", 0],
+      "guider": ["21", 0],
+      "sampler": ["22", 0],
+      "sigmas": ["23", 0],
+      "latent_image": ["20", 1]
+    }
+  },
+  "26": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["25", 0],
+      "vae": ["14", 0]
+    }
+  },
+  "27": {
+    "class_type": "VAEDecodeAudio",
+    "inputs": {
+      "samples": ["25", 0],
+      "vae": ["15", 0]
+    }
+  },
+  "28": {
+    "class_type": "CreateVideo",
+    "inputs": {
+      "fps": 24,
+      "bit_depth": 8,
+      "images": ["26", 0],
+      "audio": ["27", 0]
+    }
+  },
+  "29": {
+    "class_type": "SaveVideo",
+    "inputs": {
+      "filename_prefix": "__OUTPUT_PREFIX__",
+      "format": "auto",
+      "format.codec": "auto",
+      "video": ["28", 0]
+    }
+  },
+  "40": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "h3-image-reference-example.png"
+    }
+  },
+  "41": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "h3-image-reference-example.png"
+    }
+  },
+  "42": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "h3-image-reference-example.png"
+    }
+  },
+  "43": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "h3-image-reference-example.png"
+    }
+  }
+}
