@@ -101,6 +101,18 @@ class AutodlPipelineTests(unittest.TestCase):
         p.write_bytes(_MINIMAL_PNG)
         return p
 
+    def _make_fake_custom_nodes(self) -> Path:
+        nodes_root = self.tmp / "custom_nodes"
+        for name in ("comfyui-ki-nodes", "ComfyUI-YCNodes-MiniMax-H3"):
+            nd = nodes_root / name
+            nd.mkdir(parents=True, exist_ok=True)
+            (nd / "__init__.py").write_text("NODE_CLASS_MAPPINGS = {}\n", encoding="utf-8")
+            (nd / "presets").mkdir(exist_ok=True)
+            (nd / "presets" / "skip.cube").write_text("LUT\n", encoding="utf-8")
+            (nd / "__pycache__").mkdir(exist_ok=True)
+            (nd / "__pycache__" / "skip.pyc").write_bytes(b"\x00")
+        return nodes_root
+
     def test_models_map_covers_all_core_profiles(self) -> None:
         baseline = json.loads((PROFILES_DIR / "cloud_baseline.json").read_text(encoding="utf-8"))
         mmap = json.loads((PROFILES_DIR / "autodl_models_map.json").read_text(encoding="utf-8"))
@@ -261,8 +273,10 @@ class AutodlPipelineTests(unittest.TestCase):
             staged.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(item["source_path"], staged)
 
+        fake_nodes = self._make_fake_custom_nodes()
         fake_client2 = _FakeAutodlClient(out_of_stock_specs={"pro6000-p"})
         with (
+            mock.patch.object(autodl_pool, "_local_custom_nodes_dir", return_value=fake_nodes),
             mock.patch.object(autodl_pool, "AutodlApiClient", return_value=fake_client2),
             mock.patch.object(autodl_pool, "deploy_via_ssh", side_effect=RuntimeError("simulated ssh boom")),
         ):
@@ -279,6 +293,7 @@ class AutodlPipelineTests(unittest.TestCase):
         # 3. Existing instance reuse where power_on succeeds: power_off called, release NOT called
         fake_client3 = _FakeAutodlClient(fail_power_on=False)
         with (
+            mock.patch.object(autodl_pool, "_local_custom_nodes_dir", return_value=fake_nodes),
             mock.patch.object(autodl_pool, "AutodlApiClient", return_value=fake_client3),
             mock.patch.object(autodl_pool, "deploy_via_ssh", side_effect=RuntimeError("boom after power_on")),
         ):
@@ -296,8 +311,9 @@ class AutodlPipelineTests(unittest.TestCase):
 
     def test_build_deploy_tar_bundle_and_no_secret_leak(self) -> None:
         fake_jwt = "FAKE_TEST_JWT_MUST_NEVER_LEAK_IN_BUNDLE"
+        fake_nodes = self._make_fake_custom_nodes()
         with mock.patch.dict(os.environ, {"AUTODL_TOKEN": fake_jwt, "HF_TOKEN": "FAKE_HF_SECRET"}):
-            tar_bytes, summary = autodl_pool.build_deploy_tar_bytes("u32-1080p-2k")
+            tar_bytes, summary = autodl_pool.build_deploy_tar_bytes("u32-1080p-2k", custom_nodes_root=fake_nodes)
 
         self.assertEqual(summary["total_assets"], 12)
         self.assertEqual(summary["autodl_symlink_hits"], 12)
