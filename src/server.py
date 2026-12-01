@@ -110,7 +110,14 @@ class H3Handler(BaseHTTPRequestHandler):
                 HTTPStatus.BAD_REQUEST,
                 f"无效的 Content-Length: {raw_length!r}",
             )
-        length = int(length_str)
+        normalized_digits = length_str.lstrip("0") or "0"
+        if len(normalized_digits) > len(str(MAX_JSON_BODY_BYTES)):
+            self.close_connection = True
+            raise _RequestBodyError(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                f"请求体过大，最大允许 {MAX_JSON_BODY_BYTES} 字节",
+            )
+        length = int(normalized_digits)
         if length > MAX_JSON_BODY_BYTES:
             self.close_connection = True
             raise _RequestBodyError(

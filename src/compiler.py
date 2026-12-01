@@ -406,11 +406,15 @@ def snap_frames(duration_sec: float | None = None, frames: int | None = None, fp
             raise CompileError([f"duration_sec 必须是数字，当前为 {duration_sec!r}"]) from exc
         if not math.isfinite(dur) or dur <= 0:
             raise CompileError([f"duration_sec 必须是大于 0 的有限数字，当前为 {duration_sec!r}"])
-        raw = int(round(dur * fps))
+        scaled = dur * fps
+        if not math.isfinite(scaled):
+            raise CompileError([f"duration_sec 超出可计算范围，当前为 {duration_sec!r}"])
+        raw = int(round(scaled))
     else:
         raw = 192
     # Allowed k values: 2..21 -> 39..362 frames
-    k = max(2, min(21, int(round((raw - 5) / 17.0))))
+    clamped_raw = max(39, min(362, raw))
+    k = max(2, min(21, int(round((clamped_raw - 5) / 17.0))))
     snapped = 17 * k + 5
     return snapped, round(snapped / float(fps), 2)
 
@@ -638,8 +642,16 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
     cloud_instance = str(spec.get("cloud_instance") or "").strip()
 
     output_dir = str(spec.get("output_dir") or "").strip()
+    resolved_output_dir = ""
     if not output_dir:
         errors.append("缺少必填字段: output_dir（成片落盘目录）")
+    elif "\x00" in output_dir:
+        errors.append("output_dir 路径无效: 包含非法空字符")
+    else:
+        try:
+            resolved_output_dir = str(Path(output_dir).resolve())
+        except (OSError, ValueError):
+            errors.append(f"output_dir 路径无效: {output_dir!r}")
 
     raw_seed = spec.get("seed")
     if raw_seed is None:
@@ -950,7 +962,7 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
         "cloud_account": str(spec.get("cloud_account") or "head1"),
         "prompt_zh": prompt_zh,
         "prompt_exec": prompt_exec,
-        "output_dir": str(Path(output_dir).resolve()),
+        "output_dir": resolved_output_dir,
         "output_prefix": out_prefix,
         "input_files": input_files,
         "warnings": warnings,

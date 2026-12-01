@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         try:
             payload = json.loads(spec_path.read_text(encoding="utf-8-sig"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             _print({"ok": False, "error": f"Spec 文件读取或 JSON 解析失败: {exc}"})
             return 2
         if not isinstance(payload, dict):

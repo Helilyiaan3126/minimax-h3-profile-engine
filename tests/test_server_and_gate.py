@@ -304,18 +304,20 @@ class ServerSecurityAndGateTests(unittest.TestCase):
                 finally:
                     conn.close()
 
-        # Oversized body (> 2 MiB) -> 413 Payload Too Large
-        conn = http.client.HTTPConnection(self.host, self.port, timeout=10)
-        try:
-            conn.putrequest("POST", "/api/compile")
-            conn.putheader("Content-Type", "application/json")
-            conn.putheader("Content-Length", str(server.MAX_JSON_BODY_BYTES + 1))
-            conn.endheaders()
-            resp = conn.getresponse()
-            resp.read()
-            self.assertEqual(resp.status, 413)
-        finally:
-            conn.close()
+        # Oversized body (> 2 MiB) -> 413 Payload Too Large (including huge digit lengths > 4300)
+        for huge_len in (str(server.MAX_JSON_BODY_BYTES + 1), "9" * 5000):
+            with self.subTest(huge_content_length=len(huge_len)):
+                conn = http.client.HTTPConnection(self.host, self.port, timeout=10)
+                try:
+                    conn.putrequest("POST", "/api/compile")
+                    conn.putheader("Content-Type", "application/json")
+                    conn.putheader("Content-Length", huge_len)
+                    conn.endheaders()
+                    resp = conn.getresponse()
+                    resp.read()
+                    self.assertEqual(resp.status, 413)
+                finally:
+                    conn.close()
 
     def test_route_strictness_and_id_path_traversal_defense(self) -> None:
         batch_id, _ = self._compile_sample_batch()
@@ -383,6 +385,16 @@ class ServerSecurityAndGateTests(unittest.TestCase):
                 "refs": {"first_frame": str(img)}, "prompt_zh": "测试",
                 "output_dir": str(self.tmp_out), "duration_sec": "fast",
             },
+            {
+                "project_id": "p", "shot_id": "s4", "profile": "fl2va_8step",
+                "refs": {"first_frame": str(img)}, "prompt_zh": "测试",
+                "output_dir": str(self.tmp_out), "duration_sec": 1e308,
+            },
+            {
+                "project_id": "p", "shot_id": "s5", "profile": "fl2va_8step",
+                "refs": {"first_frame": str(img)}, "prompt_zh": "测试",
+                "output_dir": "foo\x00bar",
+            },
             {"shots": ["not-a-dict"]},
             {"shots": "not-a-list"},
         ):
@@ -391,12 +403,33 @@ class ServerSecurityAndGateTests(unittest.TestCase):
                 self.assertEqual(status, 422)
                 self.assertFalse(res["ok"])
 
-        # CLI handles malformed JSON spec file and unreachable server gracefully
+        # Huge integer frames clamps cleanly without OverflowError
+        status, _, res = self._json_http(
+            "POST",
+            "/api/compile",
+            {
+                "project_id": "p", "shot_id": "s_bigframes", "profile": "fl2va_8step",
+                "refs": {"first_frame": str(img)}, "prompt_zh": "测试",
+                "output_dir": str(self.tmp_out), "frames": 10**400,
+            },
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(res["shots"][0]["frames"], 362)
+
+        # CLI handles malformed JSON and non-UTF8 spec files gracefully
         bad_json_file = self.tmp_root / "broken_spec.json"
         bad_json_file.write_text("{broken", encoding="utf-8")
         buf = io.StringIO()
         with redirect_stdout(buf):
             rc = cli.main(["compile", str(bad_json_file)])
+        self.assertEqual(rc, 2)
+        self.assertFalse(json.loads(buf.getvalue())["ok"])
+
+        bad_utf8_file = self.tmp_root / "bad_utf8.json"
+        bad_utf8_file.write_bytes(b"\xff\xfe\xfa\xfb")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = cli.main(["compile", str(bad_utf8_file)])
         self.assertEqual(rc, 2)
         self.assertFalse(json.loads(buf.getvalue())["ok"])
 
