@@ -411,5 +411,84 @@ class AutodlPipelineTests(unittest.TestCase):
             })
 
 
+class ProvenanceTests(unittest.TestCase):
+    def setUp(self):
+        self.out = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.cfg = dict(python_exe=sys.executable, comfyui_input_dir=str(self.out))
+        self.shot = dict(shot_id="one", project_id="demo", profile="cloud_u32_1080p",
+                        backend="cloud", cloud_provider="autodl", compile_hash="abc",
+                        width=1920, height=1080, frames=39, fps=24, seed=1,
+                        output_dir=str(self.out), graph={"1": {"class_type": "Test"}})
+
+    def test_exact_cloud_receipt(self):
+        expected = self.out / "upscaled.mp4"
+        expected.touch()
+        (self.out / "unrelated.mp4").touch()
+        result = dict(outputs=["base.mp4"], outputs_2k=[str(expected)],
+                      executed_graph_hash="abcdef0123456789", adapt_meta={"changed": True})
+
+        def run(cmd, **kwargs):
+            Path(cmd[cmd.index("--result-json") + 1]).write_text(json.dumps(result))
+            return mock.Mock(returncode=0, stdout="")
+
+        with mock.patch.object(executors.subprocess, "run", run):
+            receipt = executors.run_shot_cloud(self.shot, self.cfg)
+        saved = json.loads(Path(receipt["receipt_path"]).read_text("utf-8"))
+        self.assertEqual(saved["video_path"], str(expected))
+        for key, value in result.items():
+            self.assertEqual(saved[key], value)
+        self.assertFalse(list(self.out.glob(".cloud_result*")))
+
+    def test_input_drift(self):
+        src = self.out / "input"
+        src.write_bytes(b"old")
+        entry = dict(source_path=str(src), stage_name="staged", sha256=compiler.file_sha256(src)[:12])
+        src.write_bytes(b"new")
+        with self.assertRaisesRegex(RuntimeError, "SHA-256"):
+            executors._stage_local_inputs({"input_files": [entry]}, self.out)
+        self.assertFalse((self.out / "staged").exists())
+
+    def test_invalid_graph_and_profile(self):
+        with self.assertRaisesRegex(ValueError, "missing"):
+            compiler.verify_graph_integrity({"1": {"inputs": {"model": ["missing", 0]}}})
+        broken = self.out / "broken.profile.json"
+        broken.write_text("{")
+        self.assertTrue(compiler.load_profiles(self.out))
+        self.assertIn(str(broken), compiler.get_profile_load_errors())
+
+    def test_worker_reuses_one_instance(self):
+        def patch(module, name, **kwargs):
+            return self.enterContext(mock.patch.object(module, name, **kwargs))
+
+        shots = [self.shot, dict(self.shot, shot_id="two")]
+        patch(executors, "get_batch", return_value={"shots": shots})
+        patch(executors, "get_job", return_value={"batch_id": "batch"})
+        patch(executors, "load_engine_config", return_value=self.cfg)
+        update = patch(executors, "update_job")
+        queue = patch(executors, "_JOB_QUEUE")
+        queue.get.side_effect = ["job", StopIteration]
+        def run(cmd, **kwargs):
+            return mock.Mock(returncode=autodl_pool.main(cmd[2:]), stdout="")
+        patch(executors.subprocess, "run", side_effect=run)
+        patch(cloud_runner, "validate_workflow_against_baseline", return_value={"ok": True})
+        patch(autodl_pool, "build_deploy_tar_bytes", return_value=(b"", {}))
+        patch(autodl_pool, "AutodlApiClient")
+        acquire = patch(autodl_pool, "acquire_instance", return_value=("instance", "gpu", True, {}))
+        deploy = patch(autodl_pool, "deploy_via_ssh", return_value={})
+        patch(autodl_pool, "probe_direct_6006", return_value=None)
+        tunnel = patch(autodl_pool, "open_tunnel_6006", return_value=(None, "test", None))
+        release = patch(autodl_pool, "stop_and_optionally_release", return_value={})
+        patch(cloud_runner, "submit_and_run_workflow", side_effect=[{"outputs": [s["shot_id"]]} for s in shots])
+        with self.assertRaises(StopIteration):
+            executors._worker_loop()
+        self.assertEqual(update.call_args.args[1]["status"], "done")
+        for call in (acquire, deploy, tunnel, release):
+            call.assert_called_once()
+        for shot in shots:
+            saved = json.loads((self.out / (shot["shot_id"] + "_receipt.json")).read_text("utf-8"))
+            self.assertEqual(saved["video_path"], shot["shot_id"])
+            self.assertEqual(saved["autodl_instance_uuid"], "instance")
+
+
 if __name__ == "__main__":
     unittest.main()
