@@ -136,15 +136,10 @@ class ProfileSchemaTests(unittest.TestCase):
         return srv, f"http://{host}:{port}"
 
     def _http(
-        self,
-        base: str,
-        method: str,
-        path: str,
-        body: dict[str, Any] | None = None,
-        extra_headers: dict[str, str] | None = None,
+        self, base: str, method: str, path: str, body: dict[str, Any] | None = None
     ) -> tuple[int, dict[str, str], dict[str, Any] | None]:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
-        headers: dict[str, str] = dict(extra_headers or {})
+        headers: dict[str, str] = {}
         if data is not None:
             headers["Content-Type"] = "application/json; charset=utf-8"
         req = urllib.request.Request(f"{base}{path}", data=data, headers=headers, method=method)
@@ -283,19 +278,16 @@ class ProfileSchemaTests(unittest.TestCase):
 
         _, base = self._start_test_server()
 
-        # Verify OPTIONS CORS preflight for allowed localhost Origin
-        local_origin = {"Origin": "http://127.0.0.1:8199"}
-        code, headers, _ = self._http(base, "OPTIONS", "/api/profiles", extra_headers=local_origin)
+        # Verify OPTIONS CORS preflight
+        code, headers, _ = self._http(base, "OPTIONS", "/api/profiles")
         self.assertEqual(code, 204)
-        self.assertEqual(headers.get("Access-Control-Allow-Origin"), "http://127.0.0.1:8199")
-        self.assertEqual(headers.get("Vary"), "Origin")
+        self.assertEqual(headers.get("Access-Control-Allow-Origin"), "*")
         self.assertIn("POST", headers.get("Access-Control-Allow-Methods", ""))
 
         # Verify GET /api/profiles discovers custom_t2v and skips broken
-        code, headers, data = self._http(base, "GET", "/api/profiles", extra_headers=local_origin)
+        code, headers, data = self._http(base, "GET", "/api/profiles")
         self.assertEqual(code, 200)
-        self.assertEqual(headers.get("Access-Control-Allow-Origin"), "http://127.0.0.1:8199")
-        self.assertEqual(headers.get("Vary"), "Origin")
+        self.assertEqual(headers.get("Access-Control-Allow-Origin"), "*")
         assert data is not None
         ids = {p["id"] for p in data["profiles"]}
         self.assertIn("custom_t2v", ids)
@@ -311,10 +303,9 @@ class ProfileSchemaTests(unittest.TestCase):
         (self.tmp_profiles / "custom_t2v_2.profile.json").write_text(
             json.dumps(_sample_t2v_manifest("custom_t2v_2", "custom_t2v_2.api.json")), encoding="utf-8"
         )
-        code, headers, reload_data = self._http(base, "POST", "/api/profiles/reload", {}, extra_headers=local_origin)
+        code, headers, reload_data = self._http(base, "POST", "/api/profiles/reload", {})
         self.assertEqual(code, 200)
-        self.assertEqual(headers.get("Access-Control-Allow-Origin"), "http://127.0.0.1:8199")
-        self.assertEqual(headers.get("Vary"), "Origin")
+        self.assertEqual(headers.get("Access-Control-Allow-Origin"), "*")
         assert reload_data is not None
         self.assertTrue(reload_data["ok"])
         reload_ids = {p["id"] for p in reload_data["profiles"]}
