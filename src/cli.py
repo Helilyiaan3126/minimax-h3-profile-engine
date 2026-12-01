@@ -9,6 +9,7 @@ import argparse
 import json
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from compiler import CompileError, compile_batch, list_profiles, load_engine_config
-from review_store import create_batch, get_batch, get_job, set_batch_status
+from review_store import create_batch
 
 
 def _api_base(explicit: str | None = None) -> str:
@@ -36,13 +37,19 @@ def _req(base: str, method: str, path: str, body: dict[str, Any] | None = None) 
     req = urllib.request.Request(f"{base}{path}", data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
-            return resp.status, json.loads(resp.read().decode("utf-8"))
+            raw = resp.read().decode("utf-8", errors="replace")
+            try:
+                return resp.status, json.loads(raw)
+            except json.JSONDecodeError:
+                return resp.status, {"raw": raw}
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", errors="replace")
         try:
             return exc.code, json.loads(raw)
         except Exception:
             return exc.code, {"error": raw}
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return 0, {"ok": False, "error": f"无法连接 H3 Engine ({base}): {exc}"}
 
 
 def _print(obj: Any) -> None:
@@ -105,7 +112,14 @@ def main(argv: list[str] | None = None) -> int:
         if not spec_path.is_file():
             _print({"ok": False, "error": f"Spec 文件不存在: {spec_path}"})
             return 2
-        payload = json.loads(spec_path.read_text(encoding="utf-8-sig"))
+        try:
+            payload = json.loads(spec_path.read_text(encoding="utf-8-sig"))
+        except (OSError, json.JSONDecodeError) as exc:
+            _print({"ok": False, "error": f"Spec 文件读取或 JSON 解析失败: {exc}"})
+            return 2
+        if not isinstance(payload, dict):
+            _print({"ok": False, "error": "Spec JSON 根节点必须是对象 (object)"})
+            return 2
         if args.offline:
             try:
                 compiled = compile_batch(payload)
@@ -126,22 +140,26 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if 200 <= code < 300 else 1
 
     if args.cmd == "batch":
-        code, res = _req(base, "GET", f"/api/batches/{args.batch_id}")
+        quoted_id = urllib.parse.quote(args.batch_id, safe="")
+        code, res = _req(base, "GET", f"/api/batches/{quoted_id}")
         _print(res)
         return 0 if code == 200 else 1
 
     if args.cmd in ("approve", "reject"):
-        code, res = _req(base, "POST", f"/api/batches/{args.batch_id}/{args.cmd}", {"note": args.note})
+        quoted_id = urllib.parse.quote(args.batch_id, safe="")
+        code, res = _req(base, "POST", f"/api/batches/{quoted_id}/{args.cmd}", {"note": args.note})
         _print(res)
         return 0 if code == 200 else 1
 
     if args.cmd == "run":
-        code, res = _req(base, "POST", f"/api/batches/{args.batch_id}/run", {})
+        quoted_id = urllib.parse.quote(args.batch_id, safe="")
+        code, res = _req(base, "POST", f"/api/batches/{quoted_id}/run", {})
         _print(res)
         return 0 if 200 <= code < 300 else 1
 
     if args.cmd == "status":
-        code, res = _req(base, "GET", f"/api/jobs/{args.job_id}")
+        quoted_id = urllib.parse.quote(args.job_id, safe="")
+        code, res = _req(base, "GET", f"/api/jobs/{quoted_id}")
         _print(res)
         return 0 if code == 200 else 1
 
