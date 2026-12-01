@@ -41,7 +41,7 @@ LOCAL_CUSTOM_NODES_DEFAULT = Path(os.environ.get("H3_CUSTOM_NODES_DIR", "./custo
 
 AUTODL_HOST = "www.autodl.art"
 SENSITIVE_KEY_RE = re.compile(
-    r"(password|token|secret|cookie|authorization|ssh_command|proxy_host)",
+    r"(password|token|secret|cookie|authorization|ssh_command|proxy_host|backend_url)",
     re.IGNORECASE,
 )
 EXCLUDED_NODE_DIRS = {".git", "__pycache__", "presets"}
@@ -874,20 +874,30 @@ def cmd_shoot(args: argparse.Namespace) -> int:
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0
 
-    if not args.workflow or not args.out:
-        raise SystemExit("非 --dry-run 模式必须传入 --workflow 和 --out")
+    if args.batch_manifest:
+        shots = _load_json(args.batch_manifest)
+        if not isinstance(shots, list) or not shots:
+            raise ValueError("Expected a non-empty batch manifest")
+    elif args.workflow and args.out:
+        shots = [dict(workflow=args.workflow, out=args.out, upscale_2k=args.upscale_2k,
+                      result_json=args.result_json)]
+    else:
+        raise SystemExit("Pass --workflow and --out, or --batch-manifest")
 
-    # 1. Offline preflight BEFORE allocating any cloud GPU (0 cost on bad inputs)
-    raw_wf = cloud_runner._load_json(args.workflow)
-    graph = cloud_runner.extract_prompt_graph(raw_wf)
-    pre = cloud_runner.validate_workflow_against_baseline(
-        graph,
-        check_local_inputs=True,
-        extra_input_dirs=[args.workflow.parent],
-        strict_baseline=not args.allow_non_baseline,
-    )
-    if not pre["ok"]:
-        raise RuntimeError("开拍前离线预检失败（未开机，0 扣费）:\n- " + "\n- ".join(pre["errors"]))
+    for shot in shots:
+        workflow = Path(shot["workflow"])
+        if not shot.get("out"):
+            raise ValueError("Missing shot output directory")
+        raw_wf = cloud_runner._load_json(workflow)
+        graph = cloud_runner.extract_prompt_graph(raw_wf)
+        pre = cloud_runner.validate_workflow_against_baseline(
+            graph,
+            check_local_inputs=True,
+            extra_input_dirs=[workflow.parent],
+            strict_baseline=not args.allow_non_baseline,
+        )
+        if not pre["ok"]:
+            raise RuntimeError("开拍前离线预检失败（未开机，0 扣费）:\n- " + "\n- ".join(pre["errors"]))
 
     client = AutodlApiClient()
     app_uuid = args.app_uuid or models_map.get("default_app_uuid") or ecfg.get("autodl_default_app_uuid", "ioBLIFWG1b")
@@ -938,21 +948,24 @@ def cmd_shoot(args: argparse.Namespace) -> int:
             )
             print(f"[autodl-pool] Using SSH tunnel endpoint: {backend_url}", flush=True)
 
-        result = cloud_runner.submit_and_run_workflow(
-            args.workflow,
-            backend_url=backend_url,
-            account="autodl",
-            session=args.session,
-            output_dir=args.out,
-            sage_policy=args.sage_policy,
-            strict_baseline=not args.allow_non_baseline,
-            timeout_s=args.timeout,
-            upscale_2k=args.upscale_2k,
-            provider="autodl",
-        )
-        result["autodl_instance_uuid"] = inst_id
-        result["autodl_gpu_spec"] = used_gpu
-        print(json.dumps(sanitize_record(result), ensure_ascii=False, indent=2))
+        for shot in shots:
+            result = cloud_runner.submit_and_run_workflow(
+                Path(shot["workflow"]),
+                backend_url=backend_url,
+                account="autodl",
+                session=args.session,
+                output_dir=Path(shot["out"]),
+                sage_policy=args.sage_policy,
+                strict_baseline=not args.allow_non_baseline,
+                timeout_s=args.timeout,
+                upscale_2k=shot.get("upscale_2k"),
+                provider="autodl",
+            )
+            result["autodl_instance_uuid"] = inst_id
+            result["autodl_gpu_spec"] = used_gpu
+            if shot.get("result_json"):
+                _save_json(Path(shot["result_json"]), result)
+            print(json.dumps(sanitize_record(result), ensure_ascii=False, indent=2))
         return 0
     finally:
         _close_tunnel(tunnel_proc, askpass_helper)
@@ -1003,7 +1016,10 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_deploy_h3)
 
     p = sub.add_parser("shoot", help="One-shot elastic AutoDL acquire + deploy + render + auto stop/release")
-    p.add_argument("--workflow", type=Path, default=None)
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--batch-manifest", type=Path)
+    source.add_argument("--workflow", type=Path)
+    p.add_argument("--result-json", type=Path)
     p.add_argument("--out", type=Path, default=None)
     p.add_argument("--profile", default="u32-1080p-2k")
     p.add_argument("--session", default=default_session)

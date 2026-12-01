@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
+import os
 import mimetypes
 import re
 import shutil
@@ -727,6 +729,8 @@ def submit_and_run_workflow(
             uploaded_cache[key] = upload_input_multipart(backend_url, lp, upload_subfolder)
         adapted[item["node"]]["inputs"][item["field"]] = uploaded_cache[key]
 
+    canonical_graph = json.dumps(adapted, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    executed_graph_hash = hashlib.sha256(canonical_graph.encode()).hexdigest()[:16]
     client_id = f"obj004-cloud-{uuid.uuid4().hex[:8]}"
     started_at = time.time()
     job_state = {
@@ -871,6 +875,7 @@ def submit_and_run_workflow(
                     "outputs_2k": outputs_2k,
                     "qa_strips": qa_files + qa_2k,
                     "upscale_2k": upscale_2k_meta,
+                    "executed_graph_hash": executed_graph_hash,
                     "adapt_meta": sage_meta,
                     "warnings": preflight["warnings"],
                 }
@@ -963,6 +968,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--timeout", type=int, default=3600)
     p.add_argument("--allow-non-baseline", action="store_true")
     p.add_argument("--upscale-2k", action=argparse.BooleanOptionalAction, default=None, help="Chain RelayVSR 2K upscale after generation (default: auto ON for u32-selflift-1080p)")
+    p.add_argument("--result-json", type=Path)
     p.add_argument("--auto-stop", action="store_true", help="Stop cloud VM immediately after successful completion")
 
     p = sub.add_parser("batch", help="Run multiple workflows sequentially; auto-stop on full success, preserve VM on any error")
@@ -1052,6 +1058,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.auto_stop:
         res["auto_stop_result"] = _request_cloud_stop(args.account, args.session, provider=args.provider)
+    if args.result_json:
+        from autodl_pool import sanitize_record
+        _save_json(args.result_json, sanitize_record(res))
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0
 
