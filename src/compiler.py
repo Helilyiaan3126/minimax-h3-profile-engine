@@ -18,6 +18,7 @@ from typing import Any
 ENGINE_ROOT = Path(__file__).resolve().parents[1]
 PROFILES_DIR = ENGINE_ROOT / "profiles"
 CONFIG_PATH = ENGINE_ROOT / "engine_config.json"
+EXAMPLE_CONFIG_PATH = ENGINE_ROOT / "engine_config.example.json"
 
 IMAGE_MODES = ("t2i", "i2i", "image_edit", "styleref")
 DEFAULT_MAX_REFS = {"ref2va": 4, "i2va": 1, "i2i": 1, "image_edit": 5, "styleref": 1}
@@ -118,7 +119,8 @@ class CompileError(ValueError):
 
 
 def load_engine_config() -> dict[str, Any]:
-    return json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
+    path = CONFIG_PATH if CONFIG_PATH.is_file() else EXAMPLE_CONFIG_PATH
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def _normalize_presets(raw_presets: Any) -> dict[str, tuple[int, int]]:
@@ -152,7 +154,11 @@ def load_profiles(profiles_dir: Path | None = None) -> dict[str, dict[str, Any]]
         tpl = str(data.get("template") or "").strip()
         if not pid or not tpl:
             continue
-        tpl_path = target_dir / tpl
+        tpl_path = (target_dir / tpl).resolve()
+        try:
+            tpl_path.relative_to(target_dir.resolve())
+        except ValueError:
+            continue
         if not tpl_path.is_file():
             continue
 
@@ -382,13 +388,33 @@ def list_profiles(profiles_dir: Path | None = None) -> list[dict[str, Any]]:
 def snap_frames(duration_sec: float | None = None, frames: int | None = None, fps: int = 24) -> tuple[int, float]:
     """Snap target duration/frames to the MiniMax H3 17*k+5 frame grid."""
     if frames is not None:
-        raw = int(frames)
+        if isinstance(frames, bool):
+            raise CompileError(["frames 必须是整数"])
+        try:
+            if isinstance(frames, float):
+                if not math.isfinite(frames) or not frames.is_integer():
+                    raise CompileError(["frames 必须是整数"])
+            raw = int(frames)
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise CompileError([f"frames 必须是整数，当前为 {frames!r}"]) from exc
     elif duration_sec is not None:
-        raw = int(round(float(duration_sec) * fps))
+        if isinstance(duration_sec, bool):
+            raise CompileError(["duration_sec 必须是数字"])
+        try:
+            dur = float(duration_sec)
+        except (TypeError, ValueError) as exc:
+            raise CompileError([f"duration_sec 必须是数字，当前为 {duration_sec!r}"]) from exc
+        if not math.isfinite(dur) or dur <= 0:
+            raise CompileError([f"duration_sec 必须是大于 0 的有限数字，当前为 {duration_sec!r}"])
+        scaled = dur * fps
+        if not math.isfinite(scaled):
+            raise CompileError([f"duration_sec 超出可计算范围，当前为 {duration_sec!r}"])
+        raw = int(round(scaled))
     else:
         raw = 192
     # Allowed k values: 2..21 -> 39..362 frames
-    k = max(2, min(21, int(round((raw - 5) / 17.0))))
+    clamped_raw = max(39, min(362, raw))
+    k = max(2, min(21, int(round((clamped_raw - 5) / 17.0))))
     snapped = 17 * k + 5
     return snapped, round(snapped / float(fps), 2)
 
@@ -436,6 +462,16 @@ def resolve_dimensions(
     if key not in presets:
         raise CompileError([f"profile '{profile['id']}' 不支持画幅 '{key}'，可选: {list(presets.keys())}"])
     return presets[key]
+
+
+def _existing_file(raw_path: str) -> Path | None:
+    if "\x00" in raw_path:
+        return None
+    try:
+        p = Path(raw_path)
+        return p if p.is_file() else None
+    except (OSError, ValueError):
+        return None
 
 
 def _sha256_short(path: Path) -> str:
@@ -606,10 +642,32 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
     cloud_instance = str(spec.get("cloud_instance") or "").strip()
 
     output_dir = str(spec.get("output_dir") or "").strip()
+    resolved_output_dir = ""
     if not output_dir:
         errors.append("缺少必填字段: output_dir（成片落盘目录）")
+    elif "\x00" in output_dir:
+        errors.append("output_dir 路径无效: 包含非法空字符")
+    else:
+        try:
+            resolved_output_dir = str(Path(output_dir).resolve())
+        except (OSError, ValueError):
+            errors.append(f"output_dir 路径无效: {output_dir!r}")
 
-    seed = int(spec.get("seed") if spec.get("seed") is not None else 2026112201)
+    raw_seed = spec.get("seed")
+    if raw_seed is None:
+        seed = 2026112201
+    elif isinstance(raw_seed, bool) or (isinstance(raw_seed, float) and (not math.isfinite(raw_seed) or not raw_seed.is_integer())):
+        errors.append(f"seed 必须是非负整数，当前为 {raw_seed!r}")
+        seed = 2026112201
+    else:
+        try:
+            seed = int(raw_seed)
+        except (TypeError, ValueError, OverflowError):
+            errors.append(f"seed 必须是非负整数，当前为 {raw_seed!r}")
+            seed = 2026112201
+        else:
+            if seed < 0:
+                errors.append(f"seed 必须是非负整数，当前为 {raw_seed!r}")
     kind = _profile_kind(profile)
     if kind == "image" and backend != "local":
         errors.append("图片工作流只支持 local backend")
@@ -640,15 +698,19 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
             if hit:
                 errors.append(f"profile '{profile_id}' 启用了 speed_slider_1.1，严禁出现慢动作词: {hit}")
 
-        frames, actual_sec = snap_frames(
-            duration_sec=spec.get("duration_sec", profile.get("default_duration_sec", 8)),
-            frames=spec.get("frames"),
-            fps=fps,
-        )
-        if spec.get("duration_sec") is not None:
-            req_sec = float(spec["duration_sec"])
-            if abs(actual_sec - req_sec) > 0.35:
-                warnings.append(f"请求时长 {req_sec}s 已按 17k+5 网格对齐到 {frames} 帧 ({actual_sec}s @ {fps}fps)")
+        try:
+            frames, actual_sec = snap_frames(
+                duration_sec=spec.get("duration_sec", profile.get("default_duration_sec", 8)),
+                frames=spec.get("frames"),
+                fps=fps,
+            )
+            if spec.get("frames") is None and spec.get("duration_sec") is not None:
+                req_sec = float(spec["duration_sec"])
+                if abs(actual_sec - req_sec) > 0.35:
+                    warnings.append(f"请求时长 {req_sec}s 已按 17k+5 网格对齐到 {frames} 帧 ({actual_sec}s @ {fps}fps)")
+        except CompileError as exc:
+            errors.extend(exc.errors)
+            frames, actual_sec = 192, round(192 / float(fps), 2)
 
         norm_refs = _normalize_refs(spec.get("refs"))
         if mode == "ref2va":
@@ -657,8 +719,8 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
             if len(norm_refs) > max_refs:
                 errors.append(f"ref2va 最多绑定 {max_refs} 张互斥参考图，当前提供了 {len(norm_refs)} 张")
             for idx, (slot, raw_p) in enumerate(norm_refs[:4]):
-                p = Path(raw_p)
-                if not p.is_file():
+                p = _existing_file(raw_p)
+                if p is None:
                     errors.append(f"参考图 {slot} 不存在: {raw_p}")
                 elif p.suffix.lower() not in VALID_IMAGE_EXTS:
                     errors.append(f"参考图 {slot} 格式不支持 ({p.suffix}): {raw_p}")
@@ -691,8 +753,8 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
                 errors.append(f"{profile_id} 模式必须提供首帧图 (refs.first_frame 或 refs.image1)")
             else:
                 slot, raw_p = norm_refs[0]
-                p = Path(raw_p)
-                if not p.is_file():
+                p = _existing_file(raw_p)
+                if p is None:
                     errors.append(f"首帧图 {slot} 不存在: {raw_p}")
                 elif p.suffix.lower() not in VALID_IMAGE_EXTS:
                     errors.append(f"首帧图格式不支持 ({p.suffix}): {raw_p}")
@@ -779,8 +841,8 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
             ref_nodes = []
 
         for (slot, raw_p), node_id in zip(norm_refs, ref_nodes):
-            p = Path(raw_p)
-            if not p.is_file():
+            p = _existing_file(raw_p)
+            if p is None:
                 errors.append(f"参考图 {slot} 不存在: {raw_p}")
                 continue
             if p.suffix.lower() not in VALID_IMAGE_EXTS:
@@ -841,8 +903,8 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
         if not raw_v:
             errors.append("relayvsr_2k 模式必须提供 input_video 路径")
         else:
-            vp = Path(raw_v)
-            if not vp.is_file():
+            vp = _existing_file(raw_v)
+            if vp is None:
                 errors.append(f"输入视频不存在: {raw_v}")
             elif vp.suffix.lower() not in VALID_VIDEO_EXTS:
                 errors.append(f"输入视频格式不支持 ({vp.suffix}): {raw_v}")
@@ -900,7 +962,7 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
         "cloud_account": str(spec.get("cloud_account") or "head1"),
         "prompt_zh": prompt_zh,
         "prompt_exec": prompt_exec,
-        "output_dir": str(Path(output_dir).resolve()),
+        "output_dir": resolved_output_dir,
         "output_prefix": out_prefix,
         "input_files": input_files,
         "warnings": warnings,
@@ -911,7 +973,11 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
 
 def compile_batch(payload: dict[str, Any], profiles_dir: Path | None = None) -> dict[str, Any]:
     """Compile either a single Shot Spec dict or a batch dict with `shots: [...]`."""
-    if "shots" in payload and isinstance(payload["shots"], list):
+    if not isinstance(payload, dict):
+        raise CompileError(["Shot Spec 必须是 JSON 对象"])
+    if "shots" in payload:
+        if not isinstance(payload["shots"], list):
+            raise CompileError(["shots 必须是列表"])
         raw_shots = payload["shots"]
         title = str(payload.get("title") or payload.get("project_id") or "未命名批次")
         base_project = payload.get("project_id")
@@ -928,6 +994,9 @@ def compile_batch(payload: dict[str, Any], profiles_dir: Path | None = None) -> 
     compiled: list[dict[str, Any]] = []
     all_errors: list[str] = []
     for idx, item in enumerate(raw_shots, 1):
+        if not isinstance(item, dict):
+            all_errors.append(f"[#{idx}] 镜头配置必须是 JSON 对象")
+            continue
         merged = dict(item)
         if base_project and not merged.get("project_id"):
             merged["project_id"] = base_project

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import re
 import sys
 import urllib.parse
 from http import HTTPStatus
@@ -28,12 +29,24 @@ from review_store import (
     get_batch,
     get_job,
     is_registered_preview_path,
+    is_safe_id,
     list_batches,
     list_jobs,
     set_batch_status,
 )
 
 WEB_INDEX = ENGINE_ROOT / "web" / "index.html"
+LOCALHOST_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$")
+MAX_JSON_BODY_BYTES = 2 * 1024 * 1024
+
+
+class _RequestBodyError(Exception):
+    """Structured HTTP error raised while parsing a JSON request body."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = int(status)
+        self.message = message
 
 
 class H3Handler(BaseHTTPRequestHandler):
@@ -42,10 +55,26 @@ class H3Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         sys.stderr.write(f"[h3-engine] {self.address_string()} - {fmt % args}\n")
 
+    def _raw_origin(self) -> str:
+        return (self.headers.get("Origin") or "").strip()
+
+    def _allowed_origin(self) -> str | None:
+        origin = self._raw_origin()
+        if origin and LOCALHOST_ORIGIN_RE.fullmatch(origin):
+            return origin
+        return None
+
+    def _is_disallowed_origin(self) -> bool:
+        origin = self._raw_origin()
+        return bool(origin) and self._allowed_origin() is None
+
     def _send_cors_headers(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Vary", "Origin")
+        allowed = self._allowed_origin()
+        if allowed is not None:
+            self.send_header("Access-Control-Allow-Origin", allowed)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
 
     def _send_json(self, data: Any, status: int = 200) -> None:
         raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
@@ -57,22 +86,64 @@ class H3Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_OPTIONS(self) -> None:
+        if self._is_disallowed_origin():
+            self._send_json({"error": "CORS origin not allowed"}, status=HTTPStatus.FORBIDDEN)
+            return
         self.send_response(HTTPStatus.NO_CONTENT)
         self._send_cors_headers()
+        self.send_header("Allow", "GET, POST, OPTIONS")
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def _read_json_body(self) -> dict[str, Any]:
-        length = int(self.headers.get("Content-Length") or 0)
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            if self.headers.get("Transfer-Encoding"):
+                raise _RequestBodyError(
+                    HTTPStatus.LENGTH_REQUIRED,
+                    "缺少有效的 Content-Length 请求头",
+                )
+            return {}
+        length_str = raw_length.strip()
+        if not re.fullmatch(r"[0-9]+", length_str):
+            raise _RequestBodyError(
+                HTTPStatus.BAD_REQUEST,
+                f"无效的 Content-Length: {raw_length!r}",
+            )
+        normalized_digits = length_str.lstrip("0") or "0"
+        if len(normalized_digits) > len(str(MAX_JSON_BODY_BYTES)):
+            self.close_connection = True
+            raise _RequestBodyError(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                f"请求体过大，最大允许 {MAX_JSON_BODY_BYTES} 字节",
+            )
+        length = int(normalized_digits)
+        if length > MAX_JSON_BODY_BYTES:
+            self.close_connection = True
+            raise _RequestBodyError(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                f"请求体过大 ({length} 字节)，最大允许 {MAX_JSON_BODY_BYTES} 字节",
+            )
         if length == 0:
             return {}
         raw = self.rfile.read(length)
-        return json.loads(raw.decode("utf-8"))
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise _RequestBodyError(HTTPStatus.BAD_REQUEST, f"请求体 UTF-8 解码失败: {exc}") from exc
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise _RequestBodyError(HTTPStatus.BAD_REQUEST, f"JSON 解析失败: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise _RequestBodyError(HTTPStatus.BAD_REQUEST, "JSON 请求体必须为对象 (object)")
+        return parsed
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
         query = urllib.parse.parse_qs(parsed.query)
+        parts = path.split("/")
 
         if path == "/":
             html = WEB_INDEX.read_bytes()
@@ -89,8 +160,8 @@ class H3Handler(BaseHTTPRequestHandler):
             self._send_json({
                 "ok": True,
                 "engine": "h3-engine",
-                "port": cfg["port"],
-                "local_comfyui_url": cfg["local_comfyui_url"],
+                "port": cfg.get("port", 8199),
+                "local_comfyui_url": cfg.get("local_comfyui_url", ""),
             })
             return
 
@@ -102,11 +173,14 @@ class H3Handler(BaseHTTPRequestHandler):
             self._send_json({"batches": list_batches()})
             return
 
-        if path.startswith("/api/batches/"):
-            batch_id = path.split("/")[3]
+        if len(parts) == 4 and parts[1] == "api" and parts[2] == "batches":
+            batch_id = urllib.parse.unquote(parts[3])
+            if not is_safe_id(batch_id):
+                self._send_json({"error": f"无效的 batch_id: {batch_id}"}, status=HTTPStatus.BAD_REQUEST)
+                return
             rec = get_batch(batch_id)
             if not rec:
-                self._send_json({"error": f"批次不存在: {batch_id}"}, status=404)
+                self._send_json({"error": f"批次不存在: {batch_id}"}, status=HTTPStatus.NOT_FOUND)
                 return
             # Strip heavy ComfyUI graph unless explicitly requested (?include_graph=1)
             include_graph = query.get("include_graph", ["0"])[0] == "1"
@@ -120,11 +194,14 @@ class H3Handler(BaseHTTPRequestHandler):
             self._send_json({"jobs": list_jobs()})
             return
 
-        if path.startswith("/api/jobs/"):
-            job_id = path.split("/")[3]
+        if len(parts) == 4 and parts[1] == "api" and parts[2] == "jobs":
+            job_id = urllib.parse.unquote(parts[3])
+            if not is_safe_id(job_id):
+                self._send_json({"error": f"无效的 job_id: {job_id}"}, status=HTTPStatus.BAD_REQUEST)
+                return
             rec = get_job(job_id)
             if not rec:
-                self._send_json({"error": f"任务不存在: {job_id}"}, status=404)
+                self._send_json({"error": f"任务不存在: {job_id}"}, status=HTTPStatus.NOT_FOUND)
                 return
             self._send_json(rec)
             return
@@ -132,11 +209,18 @@ class H3Handler(BaseHTTPRequestHandler):
         if path == "/api/image":
             raw_path = (query.get("path") or [""])[0]
             if not raw_path:
-                self._send_json({"error": "missing path"}, status=400)
+                self._send_json({"error": "missing path"}, status=HTTPStatus.BAD_REQUEST)
                 return
-            target = Path(raw_path)
+            if "\x00" in raw_path or ".." in Path(raw_path).parts:
+                self._send_json({"error": "forbidden or missing preview asset"}, status=HTTPStatus.FORBIDDEN)
+                return
+            try:
+                target = Path(raw_path).resolve(strict=True)
+            except (OSError, ValueError):
+                self._send_json({"error": "forbidden or missing preview asset"}, status=HTTPStatus.FORBIDDEN)
+                return
             if not target.is_file() or not is_registered_preview_path(target):
-                self._send_json({"error": "forbidden or missing preview asset"}, status=403)
+                self._send_json({"error": "forbidden or missing preview asset"}, status=HTTPStatus.FORBIDDEN)
                 return
             mime, _ = mimetypes.guess_type(str(target))
             data = target.read_bytes()
@@ -148,16 +232,20 @@ class H3Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
 
-        self._send_json({"error": f"Not found: {path}"}, status=404)
+        self._send_json({"error": f"Not found: {path}"}, status=HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
+        if self._is_disallowed_origin():
+            self._send_json({"error": "CORS origin not allowed"}, status=HTTPStatus.FORBIDDEN)
+            return
+
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path.rstrip("/")
 
         try:
             body = self._read_json_body()
-        except Exception as exc:
-            self._send_json({"error": f"JSON 解析失败: {exc}"}, status=400)
+        except _RequestBodyError as exc:
+            self._send_json({"error": exc.message}, status=exc.status)
             return
 
         if path == "/api/profiles/reload":
@@ -172,7 +260,7 @@ class H3Handler(BaseHTTPRequestHandler):
                 return
             batch = create_batch(compiled)
             cfg = load_engine_config()
-            review_url = f"http://{cfg['host']}:{cfg['port']}/?batch={batch['batch_id']}"
+            review_url = f"http://{cfg.get('host', '127.0.0.1')}:{cfg.get('port', 8199)}/?batch={batch['batch_id']}"
             summary_shots = [
                 {
                     "shot_id": s["shot_id"],
@@ -198,13 +286,14 @@ class H3Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/upscale":
+            raw_video = str(body.get("input_video") or "").strip()
             spec = {
                 "project_id": body.get("project_id") or "upscale",
-                "shot_id": body.get("shot_id") or f"{Path(str(body.get('input_video', 'clip'))).stem}_2k",
+                "shot_id": body.get("shot_id") or f"{Path(raw_video or 'clip').stem}_2k",
                 "profile": "relayvsr_2k",
                 "aspect": body.get("aspect") or "16:9",
-                "input_video": body.get("input_video"),
-                "output_dir": body.get("output_dir") or str(Path(str(body.get("input_video", "."))).parent),
+                "input_video": raw_video or None,
+                "output_dir": body.get("output_dir") or (str(Path(raw_video).parent) if raw_video else ""),
                 "backend": body.get("backend") or "local",
             }
             try:
@@ -224,17 +313,24 @@ class H3Handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "batch_id": batch["batch_id"],
                 "status": "compiled",
-                "review_url": f"http://{cfg['host']}:{cfg['port']}/?batch={batch['batch_id']}",
+                "review_url": f"http://{cfg.get('host', '127.0.0.1')}:{cfg.get('port', 8199)}/?batch={batch['batch_id']}",
             }, status=201)
             return
 
         parts = path.split("/")
         # /api/batches/<id>/<action>
         if len(parts) == 5 and parts[1] == "api" and parts[2] == "batches":
-            batch_id, action = parts[3], parts[4]
+            batch_id = urllib.parse.unquote(parts[3])
+            action = parts[4]
+            if not is_safe_id(batch_id):
+                self._send_json({"error": f"无效的 batch_id: {batch_id}"}, status=HTTPStatus.BAD_REQUEST)
+                return
+            if action not in ("approve", "reject", "run"):
+                self._send_json({"error": f"Not found: {path}"}, status=HTTPStatus.NOT_FOUND)
+                return
             rec = get_batch(batch_id)
             if not rec:
-                self._send_json({"error": f"批次不存在: {batch_id}"}, status=404)
+                self._send_json({"error": f"批次不存在: {batch_id}"}, status=HTTPStatus.NOT_FOUND)
                 return
             if action == "approve":
                 updated = set_batch_status(batch_id, "approved", str(body.get("note") or ""))
@@ -261,7 +357,7 @@ class H3Handler(BaseHTTPRequestHandler):
                 }, status=202)
                 return
 
-        self._send_json({"error": f"Not found: {path}"}, status=404)
+        self._send_json({"error": f"Not found: {path}"}, status=HTTPStatus.NOT_FOUND)
 
 
 def run_server(host: str | None = None, port: int | None = None) -> None:

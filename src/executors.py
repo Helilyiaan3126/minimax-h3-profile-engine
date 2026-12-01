@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import shutil
 import subprocess
 import threading
@@ -22,6 +23,22 @@ _WORKER_LOCK = threading.Lock()
 _LAST_PROFILE_ID: str | None = None
 
 
+def _safe_filename_stem(raw: Any, fallback: str = "shot") -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|]+', "_", str(raw or "").strip())
+    cleaned = cleaned.replace("..", "_").strip(".")
+    return cleaned or fallback
+
+
+def _ensure_contained(base_dir: Path, candidate: Path, label: str) -> Path:
+    base_resolved = base_dir.resolve()
+    cand_resolved = candidate.resolve()
+    try:
+        cand_resolved.relative_to(base_resolved)
+    except ValueError as exc:
+        raise ValueError(f"{label} 路径越界: {candidate}") from exc
+    return cand_resolved
+
+
 def _http_json(url: str, payload: dict[str, Any] | None = None, timeout: int = 30) -> dict[str, Any]:
     data = None
     headers = {"Accept": "application/json"}
@@ -37,7 +54,7 @@ def _stage_local_inputs(shot: dict[str, Any], comfy_input_dir: Path) -> None:
     """Copy referenced images/videos into ComfyUI input_dir/h3_stage/."""
     for item in shot.get("input_files", []):
         src = Path(item["source_path"])
-        dst = comfy_input_dir / Path(item["stage_name"])
+        dst = _ensure_contained(comfy_input_dir, comfy_input_dir / Path(item["stage_name"]), "stage_name")
         dst.parent.mkdir(parents=True, exist_ok=True)
         if not dst.exists() or dst.stat().st_size != src.stat().st_size:
             shutil.copy2(src, dst)
@@ -104,9 +121,10 @@ def run_shot_local(shot: dict[str, Any], cfg: dict[str, Any], timeout_sec: int =
     while time.time() < deadline:
         hist = _http_json(f"{base_url}/history/{prompt_id}", timeout=15)
         if prompt_id in hist:
-            entry = hist[prompt_id]
-            status = entry.get("status") or {}
+            candidate = hist[prompt_id]
+            status = candidate.get("status") or {}
             if status.get("completed") or status.get("status_str") in ("success", "error"):
+                entry = candidate
                 break
         time.sleep(3)
 
@@ -127,15 +145,16 @@ def run_shot_local(shot: dict[str, Any], cfg: dict[str, Any], timeout_sec: int =
         "temp": Path(cfg.get("comfyui_temp_dir") or comfy_output_dir.parent / "temp"),
         "input": comfy_input_dir,
     }
+    safe_shot_id = _safe_filename_stem(shot["shot_id"])
     saved_paths: list[str] = []
     for idx, item in enumerate(media):
         source_dir = image_dirs.get(item["type"], comfy_output_dir) if image else comfy_output_dir
-        source = source_dir / item["subfolder"] / item["filename"]
+        source = _ensure_contained(source_dir, source_dir / item["subfolder"] / item["filename"], "ComfyUI output")
         if not source.is_file():
             raise FileNotFoundError(f"ComfyUI 输出文件不存在: {source}")
         suffix = "" if idx == 0 else f"_{idx}"
         extension = ".png" if image else source.suffix
-        destination = out_dir / f"{shot['shot_id']}{suffix}{extension}"
+        destination = _ensure_contained(out_dir, out_dir / f"{safe_shot_id}{suffix}{extension}", "destination")
         if image and source.suffix.lower() != ".png":
             from PIL import Image
 
@@ -168,7 +187,7 @@ def run_shot_local(shot: dict[str, Any], cfg: dict[str, Any], timeout_sec: int =
         receipt.update(media_type="image", image_path=saved_paths[0], all_images=saved_paths)
     else:
         receipt.update(video_path=saved_paths[0], all_videos=saved_paths)
-    receipt_path = out_dir / f"{shot['shot_id']}_receipt.json"
+    receipt_path = _ensure_contained(out_dir, out_dir / f"{safe_shot_id}_receipt.json", "receipt_path")
     receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
     receipt["receipt_path"] = str(receipt_path)
     return receipt
@@ -235,7 +254,9 @@ def run_shot_cloud(shot: dict[str, Any], cfg: dict[str, Any], timeout_sec: int =
     comfy_input_dir = Path(cfg["comfyui_input_dir"])
     _stage_local_inputs(shot, comfy_input_dir)
 
-    wf_path = out_dir / f".compiled_{shot['shot_id']}_{shot['compile_hash']}.api.json"
+    safe_shot_id = _safe_filename_stem(shot["shot_id"])
+    safe_hash = _safe_filename_stem(shot["compile_hash"], fallback="hash")
+    wf_path = _ensure_contained(out_dir, out_dir / f".compiled_{safe_shot_id}_{safe_hash}.api.json", "wf_path")
     wf_path.write_text(json.dumps(shot["graph"], ensure_ascii=False, indent=2), encoding="utf-8")
 
     provider, cmd = build_cloud_command(shot, cfg, wf_path, out_dir)
@@ -273,7 +294,7 @@ def run_shot_cloud(shot: dict[str, Any], cfg: dict[str, Any], timeout_sec: int =
         "video_path": video_path,
         "stdout_tail": (proc.stdout or "")[-1500:],
     }
-    receipt_path = out_dir / f"{shot['shot_id']}_receipt.json"
+    receipt_path = _ensure_contained(out_dir, out_dir / f"{safe_shot_id}_receipt.json", "receipt_path")
     receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
     receipt["receipt_path"] = str(receipt_path)
     return receipt
@@ -290,6 +311,12 @@ def _worker_loop() -> None:
             if not batch:
                 update_job(job_id, {"status": "failed", "error": "关联批次不存在"})
                 continue
+            if batch.get("status") != "approved":
+                update_job(
+                    job_id,
+                    {"status": "failed", "error": f"开拍审核硬门禁拦截：批次状态为 '{batch.get('status')}'"},
+                )
+                continue
             cfg = load_engine_config()
             update_job(job_id, {"status": "running"})
             results: list[dict[str, Any]] = []
@@ -303,7 +330,10 @@ def _worker_loop() -> None:
                 update_job(job_id, {"completed_shots": idx + 1, "results": results})
             update_job(job_id, {"status": "done", "current_shot": None, "results": results})
         except Exception as exc:
-            update_job(job_id, {"status": "failed", "error": str(exc)})
+            try:
+                update_job(job_id, {"status": "failed", "error": str(exc)})
+            except Exception:
+                pass
         finally:
             _JOB_QUEUE.task_done()
 
