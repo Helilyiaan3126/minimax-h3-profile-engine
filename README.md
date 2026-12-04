@@ -1,73 +1,53 @@
-# MiniMax H3 Profile Engine
+# MiniMax H3 Profile Engine · MiniMax H3 声明式工作流编译与调度引擎
 
-[中文文档](./README_CN.md) | English
+[English](./README_EN.md) | **简体中文**
 
-A **declarative workflow compiler, validation gate, and execution workbench** for **MiniMax H3**, **Krea-2**, **MOSS Image**, and **RelayVSR** on ComfyUI (local & elastic cloud GPUs). Decouples creative Shot Specs from fragile raw ComfyUI node IDs—enforcing the **`17*k + 5` frame grid**, prompt guardrails, human-approval gates, and reproducible `*_receipt.json` provenance.
+面向 **MiniMax H3**、**Krea-2**、**MOSS Image** 与 **RelayVSR**（ComfyUI 本地及云端 GPU）的**声明式工作流编译器、参数门禁与审核台引擎**。将上层创作分镜与底层脆弱的 ComfyUI 节点 ID 彻底隔离，内置 **`17*k + 5` 帧网格强制对齐**、提示词防冲突拦截、人工批次审批与可追溯 `*_receipt.json` 回执。
 
-> **Status**: `v0.1.0` (Offline compiler, HTTP workbench, profile registry, and 22 unit/integration tests pass out of the box with zero GPU or private model weights required).
+> **当前版本**：`v0.1.0`（无需 GPU 或私有模型权重，开箱即可离线跑通编译器、Web 审核台与全部 22 项单元测试）。
 
 ---
 
-## Compiler & Approval Gate Architecture
+## 核心编译与门禁架构
 
 ```mermaid
 flowchart LR
-    S["Declarative Shot Spec<br/>(profile, prompt, refs, aspect, duration)"] --> C["src/compiler.py<br/>Schema + 17*k+5 Frame Grid + Speed-Slider Guard"]
-    P["profiles/*.profile.json<br/>+ *.api.json Templates"] --> C
-    C --> R["src/review_store.py<br/>Batch Queue & Approval Gate"]
-    R -- "Approved Only" --> E["src/executors.py<br/>Local ComfyUI / Cloud (AutoDL / Colab)"]
-    E --> O["Video Output + *_receipt.json"]
+    S["声明式 Shot Spec<br/>(profile, prompt, refs, aspect, duration)"] --> C["src/compiler.py<br/>Schema 校验 + 17*k+5 帧网格 + 速度滑块门禁"]
+    P["profiles/*.profile.json<br/>+ *.api.json 节点模板"] --> C
+    C --> R["src/review_store.py<br/>批次队列与人工审批门禁"]
+    R -- "仅已批准批次放行" --> E["src/executors.py<br/>本地 ComfyUI / 云端 (AutoDL / Colab)"]
+    E --> O["成片输出 + *_receipt.json 真实回执"]
 ```
 
-## Key Features
+## 核心能力
 
-- **Declarative Profile System**: Add new ComfyUI pipelines simply by dropping a `*.profile.json` + `*.api.json` pair into `profiles/` and calling `POST /api/profiles/reload`.
-- **Hard Compile-Time Guards**:
-  - Automatic **`17*k + 5` frame snapping** (at 24 fps, `39` to `362` frames).
-  - Rejects conflicting slow-motion phrases when `uses_speed_slider` is active.
-  - Validates slot counts (`ref2va` up to 4 refs, `i2va` first/last frame, `image_edit` up to 5 refs) and asset hashes.
-- **Human-in-the-Loop Batch Review**: Built-in web approval console (`http://127.0.0.1:8199`) and `h3` CLI (`compile`, `approve`, `reject`, `run`, `status`, `upscale`).
-- **Cloud Pool Orchestration**: Zero-download symlink mounting for AutoDL (`src/vendor/autodl_pool.py`) and Colab tunnel bootstrap (`src/vendor/colab_pool.py`), configurable via `.env`.
+- **声明式 Profile 动态热加载**：只需在 `profiles/` 放入 `*.profile.json` 与 `*.api.json` 模板，调用 `POST /api/profiles/reload` 即可注册新管线，无需改引擎源码。
+- **硬编译防错门禁**：
+  - 自动将视频时长对齐到 **`17*k + 5` 帧网格**（24 fps 下合法范围 `39`～`362` 帧）。
+  - 当 Profile 启用 `uses_speed_slider` 时，自动拦截冲突的慢动作提示词。
+  - 校验多参考图槽位数量与输入文件指纹。
+- **人机协同批次审批**：自带 Web 审核台（`http://127.0.0.1:8199`）与 `h3` 命令行（`profiles / compile / approve / reject / run / status / upscale`）。
+- **云端弹性 GPU 调度**：支持 AutoDL 共享盘零下载软链挂载（`autodl_pool.py`）与 Colab 隧道引导（`colab_pool.py`），敏感仓库与令牌均通过 `.env` 注入。
 
-## Profile Catalog (`profiles/`)
+## 快速开始
 
-| Profile ID | Backend | Mode | Purpose |
-|---|---|---|---|
-| `local_cobijada_768p` | Local | `ref2va` | Fast 8-step 768p multi-reference baseline |
-| `local_h3_2d_combat_768p` | Local | `ref2va` | Stylized 2D combat motion baseline |
-| `local_u32_1080p` / `cloud_u32_1080p` | Local / Cloud | `ref2va` | High-resolution 1080p U32 SelfLift + optional RelayVSR 2K upscale |
-| `fl2va_8step` / `fl2va_anime2d_768p` | Local | `i2va` | First/last frame interpolation (8-step & anime 2D) |
-| `h3_image_t2i` / `h3_image_edit` | Local | `t2i` / `image_edit` | Native H3 still image generation & multi-ref editing |
-| `krea2_*` / `moss_image_*` | Local | `t2i` / `i2i` / `styleref` | Character four-view sheets, style transfer & keyframe prep |
-| `relayvsr_2k` | Local / Cloud | `upscale` | RelayVSR x2 temporal video super-resolution |
-
-## Quick Start
-
-1. **Clone & run all 22 unit/schema tests** (no GPU needed):
+1. **克隆并运行全部 22 项单元测试**（无需显卡）：
    ```bash
    git clone https://github.com/Helilyiaan3126/minimax-h3-profile-engine.git
    cd minimax-h3-profile-engine
    python -m unittest discover -s tests -p "test_*.py" -v
    ```
-2. **List profiles & dry-run compile via CLI**:
+2. **查看全部固化管线 Profile**：
    ```bash
    python src/cli.py profiles
    ```
-3. **Start the Review Workbench UI**:
+3. **启动审核台 Web 服务**：
    ```bash
    python src/cli.py serve
    ```
-   Then open **`http://127.0.0.1:8199`**.
-4. **Customize local/cloud paths**: Copy `.env.example` to `.env` (git-ignored) and edit `engine_config.json` (template at `engine_config.example.json`) to point to your ComfyUI server, models, and private HuggingFace asset repo.
+   浏览器打开 **`http://127.0.0.1:8199`**。
+4. **配置本地或云端路径**：参考 `.env.example` 创建 `.env`（已被 `.gitignore` 忽略），按需调整 `engine_config.json`（模板见 `engine_config.example.json`）中的 ComfyUI 地址与模型目录。
 
-## Environment Variables (`.env.example`)
-
-| Variable | Description |
-|---|---|
-| `H3_PRIVATE_ASSETS_HF_REPO` | Private HuggingFace repository for custom LoRAs / node tarballs |
-| `HF_TOKEN` / `AUTODL_TOKEN` | Optional tokens for private HuggingFace downloads and AutoDL GPU orchestration |
-| `H3_MODELS_DIR` / `H3_INPUT_DIR` / `H3_CUSTOM_NODES_DIR` | Override local ComfyUI directories without editing source code |
-
-## License
+## 开源协议
 
 [MIT](./LICENSE) © 2026 HeLilyian3126
