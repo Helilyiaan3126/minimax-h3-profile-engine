@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- Validate graph links, record profile load errors and check local input hashes before staging.
+- Use runner-reported outputs in per-shot cloud receipts, preferring 2K results when available. Include the executed graph hash and adaptation metadata when supplied.
+- Reuse one AutoDL instance and deployment for consecutive compatible shots and apply cleanup once per group.
+- Verified the full test suite on 2026-12-07: 26 tests passed.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added
