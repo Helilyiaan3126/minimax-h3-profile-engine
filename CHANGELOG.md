@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-12-07
+
+### Added & Changed
 
 - Validate graph links, record profile load errors and check local input hashes before staging.
 - Use runner-reported outputs in per-shot cloud receipts, preferring 2K results when available. Include the executed graph hash and adaptation metadata when supplied.
