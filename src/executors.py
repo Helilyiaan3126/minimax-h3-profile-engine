@@ -11,13 +11,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import ExitStack
-from itertools import groupby
+from itertools import chain, groupby
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from typing import Any
 
-from compiler import ENGINE_ROOT, file_sha256, load_engine_config
+from compiler import ENGINE_ROOT, VALID_VIDEO_EXTS, file_sha256, load_engine_config
 from review_store import get_batch, get_job, now_iso, update_job
 
 _JOB_QUEUE: queue.Queue[str] = queue.Queue()
@@ -268,26 +268,27 @@ def _run_cloud_shots(shots, cfg, timeout_sec=7200):
                               encoding="utf-8", errors="replace", timeout=timeout_sec * len(items))
         for shot, item in zip(shots, items):
             path = Path(item["result_json"])
-            if path.exists():
-                result = json.loads(path.read_text(encoding="utf-8"))
-                outputs = result.get("outputs_2k") or result.get("outputs") or []
-            elif proc.returncode:
-                break
-            elif len(items) == 1:
-                result = {}
-                outputs = sorted(Path(item["out"]).glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
-            else:
-                raise RuntimeError(f"Missing cloud result for {shot['shot_id']}")
+            if not path.is_file():
+                if proc.returncode:
+                    break
+                raise RuntimeError(f"镜头 {shot['shot_id']} 缺少云端结果清单")
+            result = json.loads(path.read_text(encoding="utf-8"))
             elapsed = result.get("elapsed_s", round(time.monotonic() - started, 1))
-            yield _cloud_receipt(shot, provider, result, str(outputs[0]) if outputs else None, elapsed,
+            yield _cloud_receipt(shot, provider, result, elapsed,
                                  proc.stdout if len(items) == 1 else "")
         if proc.returncode:
             tail = (proc.stderr or proc.stdout or "")[-1200:]
             raise RuntimeError(f"云端执行失败 ({provider}, exit={proc.returncode}): {tail}")
 
 
-def _cloud_receipt(shot, provider, result, video_path, elapsed, stdout):
+def _cloud_receipt(shot, provider, result, elapsed, stdout):
     out_dir = Path(shot["output_dir"])
+    for output in chain(result.get("outputs_2k") or [], result.get("outputs") or []):
+        video_path = ENGINE_ROOT / output  # Relative runner paths use the subprocess cwd.
+        if video_path.suffix.lower() in VALID_VIDEO_EXTS and video_path.is_file():
+            break
+    else:
+        raise RuntimeError(f"镜头 {shot['shot_id']} 的云端结果清单中没有已落盘的视频")
     receipt = {
         "shot_id": shot["shot_id"],
         "project_id": shot["project_id"],
@@ -302,7 +303,7 @@ def _cloud_receipt(shot, provider, result, video_path, elapsed, stdout):
         "upscale_2k": shot.get("upscale_2k", False),
         "elapsed_sec": elapsed,
         "finished_at": now_iso(),
-        "video_path": video_path,
+        "video_path": str(video_path),
         "stdout_tail": (stdout or "")[-1500:],
         "input_files": shot.get("input_files", []),
         "prompt_zh": shot.get("prompt_zh", ""),

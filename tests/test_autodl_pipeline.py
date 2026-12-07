@@ -420,24 +420,72 @@ class ProvenanceTests(unittest.TestCase):
                         width=1920, height=1080, frames=39, fps=24, seed=1,
                         output_dir=str(self.out), graph={"1": {"class_type": "Test"}})
 
-    def test_exact_cloud_receipt(self):
-        expected = self.out / "upscaled.mp4"
-        expected.touch()
-        (self.out / "unrelated.mp4").touch()
-        result = dict(outputs=["base.mp4"], outputs_2k=[str(expected)],
-                      executed_graph_hash="abcdef0123456789", adapt_meta={"changed": True})
-
+    def run_with_cloud_result(self, result, provider="autodl"):
         def run(cmd, **kwargs):
-            Path(cmd[cmd.index("--result-json") + 1]).write_text(json.dumps(result))
+            if result is not None:
+                Path(cmd[cmd.index("--result-json") + 1]).write_text(json.dumps(result))
             return mock.Mock(returncode=0, stdout="")
 
         with mock.patch.object(executors.subprocess, "run", run):
-            receipt = executors.run_shot_cloud(self.shot, self.cfg)
+            return executors.run_shot_cloud(dict(self.shot, cloud_provider=provider), self.cfg)
+
+    def test_exact_cloud_receipt(self):
+        expected = self.out / "upscaled.mp4"
+        base = self.out / "base.mp4"
+        preview = self.out / "preview.png"
+        for file in (expected, base, preview, self.out / "unrelated.mp4"):
+            file.touch()
+        result = dict(outputs=[str(base)], outputs_2k=[str(preview), str(expected)],
+                      executed_graph_hash="abcdef0123456789", adapt_meta={"changed": True})
+
+        receipt = self.run_with_cloud_result(result)
         saved = json.loads(Path(receipt["receipt_path"]).read_text("utf-8"))
         self.assertEqual(saved["video_path"], str(expected))
         for key, value in result.items():
             self.assertEqual(saved[key], value)
         self.assertFalse(list(self.out.glob(".cloud_result*")))
+
+    def test_missing_cloud_result_does_not_claim_an_old_video(self):
+        (self.out / "previous-shot.mp4").touch()
+        for provider in ("autodl", "colab"):
+            with self.subTest(provider=provider), self.assertRaisesRegex(RuntimeError, "one"):
+                self.run_with_cloud_result(None, provider)
+            self.assertFalse((self.out / "one_receipt.json").exists())
+
+    def test_cloud_receipt_requires_a_downloaded_video(self):
+        preview = self.out / "preview.png"
+        preview.touch()
+        for outputs in ([], [str(preview)], [str(self.out / "missing.mp4")]):
+            with self.subTest(outputs=outputs), self.assertRaisesRegex(RuntimeError, "one"):
+                self.run_with_cloud_result({"outputs": outputs})
+            self.assertFalse((self.out / "one_receipt.json").exists())
+
+    def test_cloud_receipt_uses_base_video_when_no_2k_video_exists(self):
+        base = self.out / "base.WEBM"
+        preview = self.out / "preview.png"
+        base.touch()
+        preview.touch()
+        result = {"outputs_2k": [str(self.out / "missing-2k.mp4"), str(preview)],
+                  "outputs": [str(preview), str(base)]}
+        self.assertEqual(self.run_with_cloud_result(result)["video_path"], str(base))
+
+    def test_partial_cloud_batch_keeps_only_the_completed_receipt(self):
+        completed = self.out / "one.mp4"
+        completed.touch()
+        shots = [self.shot, dict(self.shot, shot_id="two")]
+
+        def run(cmd, **kwargs):
+            items = json.loads(Path(cmd[cmd.index("--batch-manifest") + 1]).read_text())
+            Path(items[0]["result_json"]).write_text(json.dumps({"outputs": [str(completed)]}))
+            return mock.Mock(returncode=1, stderr="second shot failed")
+
+        with mock.patch.object(executors.subprocess, "run", run):
+            receipts = executors._run_cloud_shots(shots, self.cfg)
+            self.assertEqual(next(receipts)["video_path"], str(completed))
+            with self.assertRaisesRegex(RuntimeError, "second shot failed"):
+                next(receipts)
+        self.assertTrue((self.out / "one_receipt.json").is_file())
+        self.assertFalse((self.out / "two_receipt.json").exists())
 
     def test_input_drift(self):
         src = self.out / "input"
@@ -478,7 +526,12 @@ class ProvenanceTests(unittest.TestCase):
         patch(autodl_pool, "probe_direct_6006", return_value=None)
         tunnel = patch(autodl_pool, "open_tunnel_6006", return_value=(None, "test", None))
         release = patch(autodl_pool, "stop_and_optionally_release", return_value={})
-        patch(cloud_runner, "submit_and_run_workflow", side_effect=[{"outputs": [s["shot_id"]]} for s in shots])
+        results = []
+        for shot in shots:
+            video = self.out / (shot["shot_id"] + ".mp4")
+            video.touch()
+            results.append({"outputs": [str(video)]})
+        patch(cloud_runner, "submit_and_run_workflow", side_effect=results)
         with self.assertRaises(StopIteration):
             executors._worker_loop()
         self.assertEqual(update.call_args.args[1]["status"], "done")
@@ -486,7 +539,7 @@ class ProvenanceTests(unittest.TestCase):
             call.assert_called_once()
         for shot in shots:
             saved = json.loads((self.out / (shot["shot_id"] + "_receipt.json")).read_text("utf-8"))
-            self.assertEqual(saved["video_path"], shot["shot_id"])
+            self.assertEqual(saved["video_path"], str(self.out / (shot["shot_id"] + ".mp4")))
             self.assertEqual(saved["autodl_instance_uuid"], "instance")
 
 
