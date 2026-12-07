@@ -4,7 +4,7 @@
 
 面向 **MiniMax H3**、**Krea-2**、**MOSS Image** 与 **RelayVSR**（ComfyUI 本地及云端 GPU）的**声明式工作流编译器、参数门禁与审核台引擎**。将上层创作分镜与底层脆弱的 ComfyUI 节点 ID 彻底隔离，内置 **`17*k + 5` 帧网格强制对齐**、提示词防冲突拦截、人工批次审批与可追溯 `*_receipt.json` 回执。
 
-> **当前版本**：`v0.1.0`（无需 GPU 或私有模型权重，开箱即可离线跑通编译器、Web 审核台与全部 22 项单元测试）。
+> **当前版本**：`v0.1.0`（无需 GPU 或私有模型权重，开箱即可离线跑通编译器、Web 审核台与全部 26 项单元测试）。
 
 ---
 
@@ -29,9 +29,15 @@ flowchart LR
 - **人机协同批次审批**：自带 Web 审核台（`http://127.0.0.1:8199`）与 `h3` 命令行（`profiles / compile / approve / reject / run / status / upscale`）。
 - **云端弹性 GPU 调度**：支持 AutoDL 共享盘零下载软链挂载（`autodl_pool.py`）与 Colab 隧道引导（`colab_pool.py`），敏感仓库与令牌均通过 `.env` 注入。
 
+## 核对云端结果与复用实例
+
+查看每个镜头的 `*_receipt.json`，可以核对运行器返回的输出路径、实际执行的工作流哈希和适配记录。有 2K 结果时，`video_path` 优先指向该版本。本地输入在暂存前会再次校验哈希。编译器会报告指向缺失节点的连接，并记录加载失败的 profile 文件。
+
+同一批次内，相邻的 AutoDL 镜头若未指定实例，且云端配置、GPU、会话和释放设置相同，就会共用一次实例申请和部署。镜头依次执行，每镜单独写回执，最后按配置清理实例。
+
 ## 快速开始
 
-1. **克隆并运行全部 22 项单元测试**（无需显卡）：
+1. **克隆并运行全部 26 项单元测试**（无需显卡）：
    ```bash
    git clone https://github.com/Helilyiaan3126/minimax-h3-profile-engine.git
    cd minimax-h3-profile-engine

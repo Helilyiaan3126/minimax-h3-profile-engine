@@ -134,9 +134,17 @@ def _normalize_presets(raw_presets: Any) -> dict[str, tuple[int, int]]:
     return out
 
 
+_profile_load_errors: dict[str, str] = {}
+
+
+def get_profile_load_errors() -> dict[str, str]:
+    return _profile_load_errors.copy()
+
+
 def load_profiles(profiles_dir: Path | None = None) -> dict[str, dict[str, Any]]:
     """Load built-in PROFILES merged with valid *.profile.json manifests."""
     profiles: dict[str, dict[str, Any]] = {k: copy.deepcopy(v) for k, v in PROFILES.items()}
+    _profile_load_errors.clear()
     target_dir = profiles_dir or PROFILES_DIR
     if not target_dir.is_dir():
         return profiles
@@ -144,7 +152,8 @@ def load_profiles(profiles_dir: Path | None = None) -> dict[str, dict[str, Any]]
     for manifest_path in sorted(target_dir.glob("*.profile.json")):
         try:
             data = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-        except Exception:
+        except (ValueError, OSError) as exc:
+            _profile_load_errors[str(manifest_path)] = str(exc)
             continue
         if not isinstance(data, dict):
             continue
@@ -438,12 +447,12 @@ def resolve_dimensions(
     return presets[key]
 
 
-def _sha256_short(path: Path) -> str:
+def file_sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(65536), b""):
             h.update(chunk)
-    return h.hexdigest()[:12]
+    return h.hexdigest()
 
 
 def _normalize_refs(refs: Any) -> list[tuple[str, str]]:
@@ -556,11 +565,23 @@ def _apply_model_lora(
             inputs.update(lora_name=name, strength_model=strength)
             return
 
-    upstream = graph.pop(node_id)["inputs"]["model"]
+    bypass_node(graph, node_id, "model")
+
+
+def bypass_node(graph: dict, node_id: str, passthrough_key: str) -> None:
+    upstream = graph.pop(node_id)["inputs"][passthrough_key]
     for node in graph.values():
         for key, value in node["inputs"].items():
             if value == [node_id, 0]:
                 node["inputs"][key] = upstream.copy()
+
+
+def verify_graph_integrity(graph: dict) -> None:
+    for node_id, node in graph.items():
+        for key, value in node.get("inputs", {}).items():
+            if isinstance(value, list) and len(value) == 2 and isinstance(value[1], int):
+                if str(value[0]) not in graph:
+                    raise ValueError(f"Dangling graph link at {node_id}.{key}: {value}")
 
 
 def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict[str, Any]:
@@ -663,7 +684,7 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
                 elif p.suffix.lower() not in VALID_IMAGE_EXTS:
                     errors.append(f"参考图 {slot} 格式不支持 ({p.suffix}): {raw_p}")
                 else:
-                    file_hash = _sha256_short(p)
+                    file_hash = file_sha256(p)[:12]
                     stage_name = f"h3_stage/{_sanitize_token(project_id)}_{_sanitize_token(shot_id)}_{idx}_{file_hash}{p.suffix.lower()}"
                     node_id = str(40 + idx)
                     graph[node_id]["inputs"]["image"] = stage_name
@@ -697,7 +718,7 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
                 elif p.suffix.lower() not in VALID_IMAGE_EXTS:
                     errors.append(f"首帧图格式不支持 ({p.suffix}): {raw_p}")
                 else:
-                    file_hash = _sha256_short(p)
+                    file_hash = file_sha256(p)[:12]
                     stage_name = f"h3_stage/{_sanitize_token(project_id)}_{_sanitize_token(shot_id)}_ff_{file_hash}{p.suffix.lower()}"
                     graph["40"]["inputs"]["image"] = stage_name
                     input_files.append({
@@ -786,7 +807,7 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
             if p.suffix.lower() not in VALID_IMAGE_EXTS:
                 errors.append(f"参考图 {slot} 格式不支持 ({p.suffix}): {raw_p}")
                 continue
-            file_hash = _sha256_short(p)
+            file_hash = file_sha256(p)[:12]
             stage_name = f"h3_stage/{_sanitize_token(project_id)}_{_sanitize_token(shot_id)}_{node_id}_{file_hash}{p.suffix.lower()}"
             graph[node_id]["inputs"]["image"] = stage_name
             input_files.append({
@@ -847,7 +868,7 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
             elif vp.suffix.lower() not in VALID_VIDEO_EXTS:
                 errors.append(f"输入视频格式不支持 ({vp.suffix}): {raw_v}")
             else:
-                vhash = _sha256_short(vp)
+                vhash = file_sha256(vp)[:12]
                 stage_name = f"h3_stage/{_sanitize_token(project_id)}_{_sanitize_token(shot_id)}_{vhash}{vp.suffix.lower()}"
                 graph["1"]["inputs"]["file"] = stage_name
                 input_files.append({
@@ -871,6 +892,7 @@ def compile_shot(spec: dict[str, Any], profiles_dir: Path | None = None) -> dict
             node["inputs"]["filename_prefix"] = out_prefix
 
     upscale_2k = bool(spec.get("upscale_2k", profile.get("default_upscale_2k", False)))
+    verify_graph_integrity(graph)
     compile_hash = hashlib.sha256(
         json.dumps(graph, sort_keys=True, ensure_ascii=False).encode("utf-8")
     ).hexdigest()[:16]

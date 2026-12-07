@@ -4,7 +4,7 @@ English | [简体中文](./README.md)
 
 A **declarative workflow compiler, validation gate, and execution workbench** for **MiniMax H3**, **Krea-2**, **MOSS Image**, and **RelayVSR** on ComfyUI (local & elastic cloud GPUs). Decouples creative Shot Specs from fragile raw ComfyUI node IDs—enforcing the **`17*k + 5` frame grid**, prompt guardrails, human-approval gates, and reproducible `*_receipt.json` provenance.
 
-> **Status**: `v0.1.0` (Offline compiler, HTTP workbench, profile registry, and 22 unit/integration tests pass out of the box with zero GPU or private model weights required).
+> **Status**: `v0.1.0` (Offline compiler, HTTP workbench, profile registry, and 26 unit/integration tests pass out of the box with zero GPU or private model weights required).
 
 ---
 
@@ -41,9 +41,15 @@ flowchart LR
 | `krea2_*` / `moss_image_*` | Local | `t2i` / `i2i` / `styleref` | Character four-view sheets, style transfer & keyframe prep |
 | `relayvsr_2k` | Local / Cloud | `upscale` | RelayVSR x2 temporal video super-resolution |
 
+## Checking cloud results and reusing an instance
+
+Each shot receipt records the output paths, executed graph hash and adaptation details supplied by the runner. When a 2K result is available, `video_path` points to that version first. Local inputs are checked against their compiled hashes before staging. The compiler reports links to missing nodes and records profile files that failed to load.
+
+Adjacent AutoDL shots in a batch share one acquisition and deployment when they have no explicit instance and use the same cloud profile, GPU, session and release settings. They run in order, write individual receipts and share one cleanup step.
+
 ## Quick Start
 
-1. **Clone & run all 22 unit/schema tests** (no GPU needed):
+1. **Clone & run all 26 unit/schema tests** (no GPU needed):
    ```bash
    git clone https://github.com/Helilyiaan3126/minimax-h3-profile-engine.git
    cd minimax-h3-profile-engine

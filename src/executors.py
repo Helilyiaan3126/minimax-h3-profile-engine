@@ -10,10 +10,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import ExitStack
+from itertools import groupby
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 from typing import Any
 
-from compiler import ENGINE_ROOT, load_engine_config
+from compiler import ENGINE_ROOT, file_sha256, load_engine_config
 from review_store import get_batch, get_job, now_iso, update_job
 
 _JOB_QUEUE: queue.Queue[str] = queue.Queue()
@@ -38,8 +42,11 @@ def _stage_local_inputs(shot: dict[str, Any], comfy_input_dir: Path) -> None:
     for item in shot.get("input_files", []):
         src = Path(item["source_path"])
         dst = comfy_input_dir / Path(item["stage_name"])
+        expected = item.get("sha256")
+        if expected and not file_sha256(src).startswith(expected.lower()):
+            raise RuntimeError(f"Input SHA-256 mismatch: {src}")
         dst.parent.mkdir(parents=True, exist_ok=True)
-        if not dst.exists() or dst.stat().st_size != src.stat().st_size:
+        if expected or not dst.exists() or dst.stat().st_size != src.stat().st_size:
             shutil.copy2(src, dst)
 
 
@@ -229,33 +236,58 @@ def build_cloud_command(shot: dict[str, Any], cfg: dict[str, Any], wf_path: Path
 
 
 def run_shot_cloud(shot: dict[str, Any], cfg: dict[str, Any], timeout_sec: int = 7200) -> dict[str, Any]:
-    t0 = time.time()
+    return list(_run_cloud_shots([shot], cfg, timeout_sec))[0]
+
+
+def _run_cloud_shots(shots, cfg, timeout_sec=7200):
+    items = []
+    started = time.monotonic()
+    with ExitStack() as cleanup:
+        for shot in shots:
+            out = Path(shot["output_dir"])
+            out.mkdir(parents=True, exist_ok=True)
+            _stage_local_inputs(shot, Path(cfg["comfyui_input_dir"]))
+            wf = out / f".compiled_{shot['shot_id']}_{shot['compile_hash']}.api.json"
+            wf.write_text(json.dumps(shot["graph"], ensure_ascii=False), encoding="utf-8")
+            result = out / f".cloud_result_{uuid4().hex}.json"
+            cleanup.callback(result.unlink, missing_ok=True)
+            items.append(dict(workflow=str(wf), out=str(out), result_json=str(result),
+                              upscale_2k=bool(shot.get("upscale_2k"))))
+
+        first = items[0]
+        provider, cmd = build_cloud_command(shots[0], cfg, Path(first["workflow"]), Path(first["out"]))
+        if len(items) == 1:
+            cmd.extend(["--result-json", first["result_json"]])
+        else:
+            folder = cleanup.enter_context(TemporaryDirectory())
+            manifest = Path(folder) / "shots.json"
+            manifest.write_text(json.dumps(items), encoding="utf-8")
+            index = cmd.index("--workflow")
+            cmd[index:index + 2] = ["--batch-manifest", str(manifest)]
+        proc = subprocess.run(cmd, cwd=str(ENGINE_ROOT), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout_sec * len(items))
+        for shot, item in zip(shots, items):
+            path = Path(item["result_json"])
+            if path.exists():
+                result = json.loads(path.read_text(encoding="utf-8"))
+                outputs = result.get("outputs_2k") or result.get("outputs") or []
+            elif proc.returncode:
+                break
+            elif len(items) == 1:
+                result = {}
+                outputs = sorted(Path(item["out"]).glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
+            else:
+                raise RuntimeError(f"Missing cloud result for {shot['shot_id']}")
+            elapsed = result.get("elapsed_s", round(time.monotonic() - started, 1))
+            yield _cloud_receipt(shot, provider, result, str(outputs[0]) if outputs else None, elapsed,
+                                 proc.stdout if len(items) == 1 else "")
+        if proc.returncode:
+            tail = (proc.stderr or proc.stdout or "")[-1200:]
+            raise RuntimeError(f"云端执行失败 ({provider}, exit={proc.returncode}): {tail}")
+
+
+def _cloud_receipt(shot, provider, result, video_path, elapsed, stdout):
     out_dir = Path(shot["output_dir"])
-    out_dir.mkdir(parents=True, exist_ok=True)
-    comfy_input_dir = Path(cfg["comfyui_input_dir"])
-    _stage_local_inputs(shot, comfy_input_dir)
-
-    wf_path = out_dir / f".compiled_{shot['shot_id']}_{shot['compile_hash']}.api.json"
-    wf_path.write_text(json.dumps(shot["graph"], ensure_ascii=False, indent=2), encoding="utf-8")
-
-    provider, cmd = build_cloud_command(shot, cfg, wf_path, out_dir)
-
-    proc = subprocess.run(
-        cmd,
-        cwd=str(ENGINE_ROOT),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout_sec,
-    )
-    if proc.returncode != 0:
-        tail = (proc.stderr or proc.stdout or "")[-1200:]
-        raise RuntimeError(f"云端执行失败 ({provider}, exit={proc.returncode}): {tail}")
-
-    mp4s = sorted(out_dir.glob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
-    video_path = str(mp4s[0]) if mp4s else None
-    elapsed = round(time.time() - t0, 1)
     receipt = {
         "shot_id": shot["shot_id"],
         "project_id": shot["project_id"],
@@ -271,12 +303,25 @@ def run_shot_cloud(shot: dict[str, Any], cfg: dict[str, Any], timeout_sec: int =
         "elapsed_sec": elapsed,
         "finished_at": now_iso(),
         "video_path": video_path,
-        "stdout_tail": (proc.stdout or "")[-1500:],
+        "stdout_tail": (stdout or "")[-1500:],
+        "input_files": shot.get("input_files", []),
+        "prompt_zh": shot.get("prompt_zh", ""),
+        **{key: result[key] for key in ("executed_graph_hash", "adapt_meta", "outputs", "outputs_2k",
+                                        "qa_strips", "prompt_id", "autodl_instance_uuid", "autodl_gpu_spec")
+           if key in result},
     }
     receipt_path = out_dir / f"{shot['shot_id']}_receipt.json"
     receipt_path.write_text(json.dumps(receipt, ensure_ascii=False, indent=2), encoding="utf-8")
     receipt["receipt_path"] = str(receipt_path)
     return receipt
+
+
+def _autodl_group(shot, cfg):
+    provider = shot.get("cloud_provider") or cfg.get("cloud_default_provider") or "colab"
+    if shot["backend"] == "cloud" and provider.strip().lower() == "autodl" and not shot.get("cloud_instance"):
+        return (_AUTODL_PROFILE_MAP.get(shot["profile"], "u32-1080p-2k"), shot.get("cloud_gpu"),
+                cfg.get("autodl_default_session"), shot.get("cloud_release_after"))
+    return None
 
 
 def _worker_loop() -> None:
@@ -293,14 +338,19 @@ def _worker_loop() -> None:
             cfg = load_engine_config()
             update_job(job_id, {"status": "running"})
             results: list[dict[str, Any]] = []
-            for idx, shot in enumerate(batch["shots"]):
-                update_job(job_id, {"current_shot": shot["shot_id"], "completed_shots": idx})
-                if shot["backend"] == "cloud":
-                    res = run_shot_cloud(shot, cfg)
-                else:
-                    res = run_shot_local(shot, cfg)
-                results.append(res)
-                update_job(job_id, {"completed_shots": idx + 1, "results": results})
+            for key, group in groupby(batch["shots"], lambda shot: _autodl_group(shot, cfg)):
+                shots = list(group)
+                if key and len(shots) > 1:
+                    update_job(job_id, {"current_shot": shots[0]["shot_id"]})
+                    for receipt in _run_cloud_shots(shots, cfg):
+                        results.append(receipt)
+                        update_job(job_id, {"completed_shots": len(results), "results": results})
+                    continue
+                for shot in shots:
+                    update_job(job_id, {"current_shot": shot["shot_id"], "completed_shots": len(results)})
+                    run = run_shot_cloud if shot["backend"] == "cloud" else run_shot_local
+                    results.append(run(shot, cfg))
+                    update_job(job_id, {"completed_shots": len(results), "results": results})
             update_job(job_id, {"status": "done", "current_shot": None, "results": results})
         except Exception as exc:
             update_job(job_id, {"status": "failed", "error": str(exc)})
